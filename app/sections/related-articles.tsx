@@ -1,9 +1,9 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import { useLoaderData } from "react-router";
-import type { ArticleFragment } from "storefront-api.generated";
 import Heading from "~/components/heading";
 import { layoutInputs, Section, type SectionProps } from "~/components/section";
 import { Swimlane } from "~/components/swimlane";
+import type { ArticleFragment } from "~/routes/blogs/article";
 import { getImageLoadingPriority } from "~/utils/image";
 import { ArticleCard, type ArticleCardProps } from "./blogs";
 
@@ -59,10 +59,10 @@ export default function RelatedArticles(props: RelatedArticlesProps) {
 export const schema = createSchema({
   type: "related-articles",
   title: "Related articles",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/related-articles.v2.webp?v=1797482863",
   limit: 1,
-  enabledOn: {
-    pages: ["ARTICLE"],
-  },
+  enabled: ({ page }) => page.type === "ARTICLE",
   settings: [
     {
       group: "Layout",

@@ -1,4 +1,3 @@
-import type { SeoConfig } from "@shopify/hydrogen";
 import type {
   Article,
   Blog,
@@ -7,12 +6,33 @@ import type {
   ShopPolicy,
 } from "@shopify/hydrogen/storefront-api-types";
 import type { BreadcrumbList, CollectionPage, Offer } from "schema-dts";
-import type {
-  CollectionsQuery,
-  ProductQuery,
-  ShopFragment,
-} from "storefront-api.generated";
+import type { ProductQuery } from "~/graphql/queries";
 import { alternateLinks, localizePath, resolveLocale } from "~/utils/locale";
+import type { SeoConfig } from "~/utils/seo-meta";
+
+type BrandImage = {
+  image?: {
+    url: string;
+    width?: number | null;
+    height?: number | null;
+    altText?: string | null;
+  } | null;
+} | null;
+
+/** The root layout query's `Shop` fields this module reads. */
+type ShopFragment = {
+  name: string;
+  description?: string | null;
+  brand?: { logo?: BrandImage; coverImage?: BrandImage } | null;
+};
+
+/** The absolute URL of `path` in the market of the page at `url`. */
+function marketUrl(path: string, url: string) {
+  const { origin, pathname } = new URL(url);
+  return origin + localizePath(path, resolveLocale(pathname));
+}
+
+type ProductData = NonNullable<ProductQuery["product"]>;
 
 function root({
   shop,
@@ -25,12 +45,24 @@ function root({
   // Each market's URL is its own canonical; the full set is advertised via
   // hreflang so the markets are not read as duplicates of one another.
   const marketHome = origin + localizePath("/", resolveLocale(pathname));
+  // Share image for pages without their own: the shop's brand cover image
+  // (Shopify admin > Settings > Brand), else its logo.
+  const shareImage = shop.brand?.coverImage?.image ?? shop.brand?.logo?.image;
 
   return {
     title: shop?.name,
     titleTemplate: shop?.name ? `%s | ${shop.name}` : "%s",
     description: truncate(shop?.description ?? ""),
     handle: "@weaverse",
+    type: "website",
+    siteName: shop?.name,
+    media: shareImage && {
+      type: "image",
+      url: shareImage.url,
+      width: shareImage.width,
+      height: shareImage.height,
+      altText: shareImage.altText || shop.name,
+    },
     url,
     alternates: alternateLinks(pathname, origin),
     robots: {
@@ -59,11 +91,15 @@ function root({
   };
 }
 
-function home({ shop }: { shop?: Pick<ShopFragment, "name"> }): SeoConfig {
+function home({
+  shop,
+}: {
+  shop?: Pick<ShopFragment, "name" | "description">;
+}): SeoConfig {
   return {
     title: "Home",
     titleTemplate: shop?.name ? `%s | ${shop.name}` : "%s",
-    description: "The best Shopify Hydrogen Theme Customizer",
+    description: truncate(shop?.description ?? ""),
     robots: {
       noIndex: false,
       noFollow: false,
@@ -81,11 +117,10 @@ function productJsonLd({
   selectedVariant,
   url,
 }: {
-  product: ProductQuery["product"];
-  selectedVariant: ProductQuery["product"]["selectedOrFirstAvailableVariant"];
+  product: ProductData;
+  selectedVariant: ProductData["selectedOrFirstAvailableVariant"];
   url: Request["url"];
 }): SeoConfig["jsonLd"] {
-  const origin = new URL(url).origin;
   const description = truncate(
     productData?.seo?.description ?? productData?.description,
   );
@@ -138,7 +173,7 @@ function productJsonLd({
           "@type": "ListItem",
           position: 1,
           name: "Products",
-          item: `${origin}/products`,
+          item: marketUrl("/products", url),
         },
         {
           "@type": "ListItem",
@@ -168,17 +203,25 @@ function product({
   product: productData,
   url,
 }: {
-  product: ProductQuery["product"];
+  product: ProductData;
   url: Request["url"];
 }): SeoConfig {
   const description = truncate(
     productData?.seo?.description ?? productData?.description ?? "",
   );
   const selectedVariant = productData?.selectedOrFirstAvailableVariant;
+  const image = selectedVariant?.image ?? productData?.featuredImage;
   return {
     title: productData?.seo?.title ?? productData?.title,
     description,
-    media: selectedVariant?.image,
+    type: "product",
+    media: image && {
+      type: "image",
+      url: image.url,
+      width: image.width,
+      height: image.height,
+      altText: image.altText || productData.title,
+    },
     jsonLd: productJsonLd({ product: productData, selectedVariant, url }),
   };
 }
@@ -208,13 +251,12 @@ function collectionJsonLd({
   url: Request["url"];
   collection: CollectionRequiredFields;
 }): SeoConfig["jsonLd"] {
-  const siteUrl = new URL(url);
   const itemListElement: CollectionPage["mainEntity"] =
     collectionData.products.nodes.map((prod, index) => {
       return {
         "@type": "ListItem",
         position: index + 1,
-        url: `/products/${prod.handle}`,
+        url: marketUrl(`/products/${prod.handle}`, url),
       };
     });
 
@@ -227,7 +269,7 @@ function collectionJsonLd({
           "@type": "ListItem",
           position: 1,
           name: "Collections",
-          item: `${siteUrl.host}/collections`,
+          item: marketUrl("/collections", url),
         },
         {
           "@type": "ListItem",
@@ -244,7 +286,7 @@ function collectionJsonLd({
         collectionData?.seo?.description ?? collectionData?.description ?? "",
       ),
       image: collectionData?.image?.url,
-      url: `/collections/${collectionData.handle}`,
+      url,
       mainEntity: {
         "@type": "ItemList",
         itemListElement,
@@ -272,13 +314,13 @@ function collection({
       url: collectionData?.image?.url,
       height: collectionData?.image?.height,
       width: collectionData?.image?.width,
-      altText: collectionData?.image?.altText,
+      altText: collectionData?.image?.altText || collectionData?.title,
     },
     jsonLd: collectionJsonLd({ collection: collectionData, url }),
   };
 }
 
-type CollectionListRequiredFields = CollectionsQuery["collections"];
+type CollectionListRequiredFields = { nodes: Pick<Product, "handle">[] };
 
 function collectionsJsonLd({
   url,
@@ -292,7 +334,7 @@ function collectionsJsonLd({
       return {
         "@type": "ListItem",
         position: index + 1,
-        url: `/collections/${col.handle}`,
+        url: marketUrl(`/collections/${col.handle}`, url),
       };
     },
   );
@@ -346,12 +388,13 @@ function article({
     description: truncate(articleData?.seo?.description ?? ""),
     titleTemplate: "%s | Journal",
     url,
+    type: "article",
     media: {
       type: "image",
       url: articleData?.image?.url,
       height: articleData?.image?.height,
       width: articleData?.image?.width,
-      altText: articleData?.image?.altText,
+      altText: articleData?.image?.altText || articleData?.title,
     },
     jsonLd: {
       "@context": "https://schema.org",
@@ -435,7 +478,6 @@ function policies({
   shop?: Pick<ShopFragment, "name">;
   url: Request["url"];
 }): SeoConfig {
-  const origin = new URL(url).origin;
   // Reflect the connected shop in policy SEO; fall back to a generic label only
   // when the shop has no name configured.
   const description = shop?.name
@@ -448,7 +490,7 @@ function policies({
         "@type": "ListItem",
         position: index + 1,
         name: pol.title,
-        item: `${origin}/policies/${pol.handle}`,
+        item: marketUrl(`/policies/${pol.handle}`, url),
       };
     });
   return {

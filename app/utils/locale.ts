@@ -1,9 +1,15 @@
-import type { I18nBase } from "@shopify/hydrogen";
-import type {
-  CountryCode,
-  CurrencyCode,
-  LanguageCode,
-} from "@shopify/hydrogen/storefront-api-types";
+import {
+  defineShopifyI18n,
+  type ShopifyCountryCode,
+  type ShopifyLanguageCode,
+} from "@shopify/hydrogen";
+import type { CurrencyCode } from "@shopify/hydrogen/storefront-api-types";
+import { getRequestUrl } from "~/utils/request-url";
+
+// The enums Hydrogen's request context accepts, from the Storefront API schema
+// it ships with.
+type LanguageCode = ShopifyLanguageCode;
+type CountryCode = ShopifyCountryCode;
 
 /**
  * A single Shopify market served by this storefront.
@@ -11,7 +17,8 @@ import type {
  * Two language identities exist and are deliberately separate:
  *
  * - `language` is the market's BCP-47 identity. It builds the URL prefix, the
- *   `hreflang`, `<html lang>`, the `Intl` tag used for prices and dates, and
+ *   `hreflang`, `<html lang>`, the `Intl` tag used for dates (and prices,
+ *   unless `priceLocale` says otherwise), and
  *   the theme's own translation bundle. It is always a bare two-letter code.
  * - `providerLanguage` is what **Shopify** is asked for, and nothing else.
  *   Shopify's `LanguageCode` has script-specific members, and for Chinese only
@@ -24,7 +31,7 @@ import type {
  * Only markets whose provider code differs from their BCP-47 code set
  * `providerLanguage`; {@link providerLanguageFor} falls back to `language`.
  */
-export type Locale = I18nBase & {
+export type Locale = {
   language: LanguageCode;
   /**
    * Shopify `LanguageCode` for this market when it differs from the BCP-47
@@ -37,6 +44,12 @@ export type Locale = I18nBase & {
    * not specific enough — `zh-TW` is Traditional, `zh-CN` Simplified.
    */
   bundleLocale?: string;
+  /**
+   * `Intl` tag for prices when the market's language writes numbers unlike
+   * its country: `/en-de` reads in English but prices follow Germany
+   * (`1.234,50 €`). Defaults to `hreflang`. See {@link priceLocaleFor}.
+   */
+  priceLocale?: string;
   country: CountryCode;
   /** Leading URL segment for this market; `""` for the default market. */
   pathPrefix: string;
@@ -157,6 +170,7 @@ export const SUPPORTED_LOCALES: Locale[] = [
     country: "FR",
     currency: "EUR",
     hreflang: "en-FR",
+    priceLocale: "fr-FR",
     direction: "ltr",
   },
   {
@@ -177,6 +191,7 @@ export const SUPPORTED_LOCALES: Locale[] = [
     country: "DE",
     currency: "EUR",
     hreflang: "en-DE",
+    priceLocale: "de-DE",
     direction: "ltr",
   },
   {
@@ -219,6 +234,7 @@ export const SUPPORTED_LOCALES: Locale[] = [
     country: "IT",
     currency: "EUR",
     hreflang: "en-IT",
+    priceLocale: "it-IT",
     direction: "ltr",
   },
   {
@@ -269,6 +285,7 @@ export const SUPPORTED_LOCALES: Locale[] = [
     country: "NL",
     currency: "EUR",
     hreflang: "en-NL",
+    priceLocale: "nl-NL",
     direction: "ltr",
   },
   {
@@ -279,6 +296,7 @@ export const SUPPORTED_LOCALES: Locale[] = [
     country: "ES",
     currency: "EUR",
     hreflang: "en-ES",
+    priceLocale: "es-ES",
     direction: "ltr",
   },
   {
@@ -351,6 +369,7 @@ export const SUPPORTED_LOCALES: Locale[] = [
     country: "VN",
     currency: "VND",
     hreflang: "en-VN",
+    priceLocale: "vi-VN",
     direction: "ltr",
   },
   {
@@ -459,7 +478,7 @@ export function resolveLocale(path: string): Locale {
 
 /** The market for a request URL. */
 export function resolveLocaleFromRequest(request: Request): Locale {
-  return resolveLocale(new URL(request.url).pathname);
+  return resolveLocale(getRequestUrl(request).pathname);
 }
 
 /**
@@ -486,17 +505,59 @@ export function bundleLocaleFor(locale: Locale): string {
 }
 
 /**
- * The `i18n` object handed to `createHydrogenContext` for `request`.
+ * The `Intl` tag prices are formatted with for `locale`.
  *
- * Hydrogen copies this onto every `@inContext` query, so `language` here is the
+ * Prices follow the country, text follows the language. An English market in
+ * a country that writes numbers differently (`en-DE`, `en-FR`) would otherwise
+ * show `€1,234.50`, unlike the rest of that market and unlike the same store's
+ * native market (`1.234,50 €`); `Intl`'s own `en-DE` data is English-style
+ * and varies between ICU versions, so the server and browser could disagree.
+ * Markets whose country already writes prices the English way (`en-AU`,
+ * `en-JP`, `en-IN`) keep `hreflang`, which also keeps the symbol in the
+ * page's script.
+ */
+export function priceLocaleFor(locale: Locale): string {
+  return locale.priceLocale ?? locale.hreflang;
+}
+
+/**
+ * `locale` as Hydrogen's request context sees it.
+ *
+ * Hydrogen copies `language` onto every `@inContext` query, so it is the
  * provider code. The market's public identity — `pathPrefix`, `hreflang`,
  * `direction`, `currency` — rides along unchanged for the loaders that read it.
  */
-export function providerContextForRequest(request: Request): Locale {
-  const locale = resolveLocaleFromRequest(request);
-
+export function providerLocaleFor(locale: Locale): Locale {
   return { ...locale, language: providerLanguageFor(locale) };
 }
+
+/** {@link providerLocaleFor} for the market of a request URL. */
+export function providerContextForRequest(request: Request): Locale {
+  return providerLocaleFor(resolveLocaleFromRequest(request));
+}
+
+/**
+ * Hydrogen's i18n definition, built from {@link SUPPORTED_LOCALES}.
+ *
+ * Entries carry the provider language, so Hydrogen's derived prefix would be
+ * wrong for Chinese (`ZH_TW` + `HK` derives `zh-tw-hk`); every entry pins its
+ * existing prefix as `pathSegment`, keeping URLs unchanged. Pilot still
+ * resolves the market itself and passes it as `locale` (see
+ * `app/.server/storefront.ts`): Hydrogen's URL matching does not know the
+ * `.data` suffix or the `Referer` fallback for unprefixed handler paths.
+ */
+export const i18n = defineShopifyI18n({
+  defaultLocale: providerLocaleFor(DEFAULT_LOCALE),
+  routing: {
+    type: "pathname",
+    locales: SUPPORTED_LOCALES.filter((locale) => locale.pathPrefix).map(
+      (locale) => ({
+        ...providerLocaleFor(locale),
+        pathSegment: locale.pathPrefix.slice(1),
+      }),
+    ),
+  },
+});
 
 /**
  * An app path localized for the market the request came in on.
@@ -512,38 +573,6 @@ export function localizedPathForRequest(
   path: string,
 ): string {
   return localizePath(path, resolveLocaleFromRequest(request));
-}
-
-/**
- * Where to send a shopper who hits an account route without a session.
- *
- * Hydrogen's `defaultAuthStatusHandler` redirects to a fixed `/account/login`,
- * so a shopper bounced out of `/de-de/account` would sign in on the default
- * market and return there. This keeps both the login URL and the `return_to`
- * path on the market the request came in on.
- *
- * The `return_to` normalization matches Hydrogen's own: React Router's
- * single-fetch `.data` suffix and `/_root` segment are stripped, and a trailing
- * slash is dropped, so the value round-trips as a real app path.
- */
-export function unauthorizedRedirect(
-  request: Request,
-  locale: Locale,
-): Response {
-  const { pathname } = new URL(request.url);
-  const returnTo = pathname
-    .replace(/\.data$/, "")
-    .replace(/\/_root$/, "/")
-    .replace(/(.+)\/$/, "$1");
-  const login = localizePath("/account/login", locale);
-  const query = new URLSearchParams({
-    return_to: localizePath(returnTo, locale),
-  });
-
-  return new Response(null, {
-    status: 302,
-    headers: { Location: `${login}?${query.toString()}` },
-  });
 }
 
 /** The exact shape of a market prefix: `xx-yy`, nothing longer or shorter. */
@@ -710,4 +739,21 @@ export function alternateLinks(path: string, origin: string): AlternateLink[] {
     // value any search engine recognises.
     { language: "x-default", url: href(DEFAULT_LOCALE) },
   ];
+}
+
+/**
+ * `pathname` without the Online Store language folder Shopify adds to URLs it
+ * returns for a translated request: a menu item's URL is
+ * `https://shop.example/zh/collections/sale` when the Storefront API is asked
+ * for `ZH_CN`. The folder is the language (`zh`) or the language and region
+ * (`zh-cn`) of `language`, a provider `LanguageCode`.
+ */
+export function stripShopLanguageFolder(pathname: string, language: string) {
+  const code = language.toLowerCase().replace("_", "-");
+  const folders = new Set([code, code.split("-")[0]]);
+  const [, first = "", ...rest] = pathname.split("/");
+  if (!folders.has(first.toLowerCase())) {
+    return pathname;
+  }
+  return `/${rest.join("/")}`;
 }

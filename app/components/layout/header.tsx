@@ -1,26 +1,33 @@
-import { useThemeSettings } from "@weaverse/hydrogen";
+import {
+  getThemeElementProps,
+  useThemeSettings,
+} from "@weaverse/hydrogen/react-router";
 import { cva } from "class-variance-authority";
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useRouteError, useRouteLoaderData } from "react-router";
+import {
+  useLocation,
+  useNavigation,
+  useRouteError,
+  useRouteLoaderData,
+} from "react-router";
 import useWindowScroll from "react-use/esm/useWindowScroll";
 import { CartDrawer } from "~/components/cart/cart-drawer";
-import {
-  useCartStore,
-  useCustomerAccessTokenKnown,
-} from "~/components/cart/store";
 import { Icon } from "~/components/icon";
 import Link from "~/components/link";
-import { usePrefixPathWithLocale } from "~/hooks/use-prefix-path-with-locale";
 import type { RootLoader } from "~/root";
 import type { ThemeSettings } from "~/types/weaverse";
 import { cn } from "~/utils/cn";
-import { useNonce } from "~/utils/csp";
-import { delocalizePath } from "~/utils/locale";
+import {
+  CUSTOMER_ACCESS_TOKEN_PATH,
+  customerAccountLoginPath,
+} from "~/utils/customer-account";
+import { delocalizePath, resolveLocale } from "~/utils/locale";
 import { HeaderCountrySelector } from "./country-selector/header-country-selector";
 import { Logo } from "./logo";
 import { DesktopMenu } from "./menu/desktop-menu";
 import { MobileMenu } from "./menu/mobile-menu";
 import { PredictiveSearchButton } from "./predictive-search";
+import { headerSettings } from "~/weaverse/settings/header";
 
 const variants = cva("", {
   variants: {
@@ -44,7 +51,7 @@ const ACCOUNT_WEB_COMPONENTS_SRC =
 
 let shopifyAccountComponentsPromise: Promise<void> | null = null;
 
-function loadModuleScript(src: string, nonce?: string) {
+function loadModuleScript(src: string) {
   return new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(
       `script[src="${src}"]`,
@@ -66,9 +73,6 @@ function loadModuleScript(src: string, nonce?: string) {
     const script = document.createElement("script");
     script.type = "module";
     script.src = src;
-    if (nonce) {
-      script.nonce = nonce;
-    }
     script.addEventListener(
       "load",
       () => {
@@ -86,7 +90,7 @@ function loadModuleScript(src: string, nonce?: string) {
   });
 }
 
-function loadShopifyAccountComponents(nonce?: string) {
+function loadShopifyAccountComponents() {
   if (typeof document === "undefined") {
     return Promise.resolve();
   }
@@ -102,17 +106,82 @@ function loadShopifyAccountComponents(nonce?: string) {
     // Hydrogen analytics gets a chance to define/update it. Keep this here too
     // so intent-loading stays safe even if root.tsx's tiny bootstrap script is
     // ever removed.
-    const shopifyWindow = window as Window & {
-      Shopify?: Record<string, unknown>;
-    };
-    shopifyWindow.Shopify = shopifyWindow.Shopify || {};
-    await loadModuleScript(STOREFRONT_WEB_COMPONENTS_SRC, nonce);
+    if (!window.Shopify) {
+      Object.assign(window, { Shopify: {} });
+    }
+    await loadModuleScript(STOREFRONT_WEB_COMPONENTS_SRC);
     await customElements.whenDefined("shopify-store");
-    await loadModuleScript(ACCOUNT_WEB_COMPONENTS_SRC, nonce);
+    await loadModuleScript(ACCOUNT_WEB_COMPONENTS_SRC);
     await customElements.whenDefined("shopify-account");
   })();
 
   return shopifyAccountComponentsPromise;
+}
+
+type CustomerAccessTokenState = {
+  /** False until this navigation's token response arrives. */
+  known: boolean;
+  token: string | null;
+};
+
+/**
+ * The signed-in customer's access token for the account web component.
+ *
+ * Fetched after hydration from Pilot's private, no-store
+ * `CUSTOMER_ACCESS_TOKEN_PATH` endpoint: the token must never be embedded in
+ * the SSR document, which stays anonymous so Oxygen can full-page cache it.
+ * It is re-fetched on every navigation (an expired token is refreshed
+ * server-side) and is unknown while a non-GET submission is in flight, since
+ * an action may change the auth state.
+ */
+function useCustomerAccessToken(): CustomerAccessTokenState {
+  const location = useLocation();
+  const navigation = useNavigation();
+  const [state, setState] = useState<CustomerAccessTokenState>({
+    known: false,
+    token: null,
+  });
+  // Set when a submission starts, cleared by the next token response.
+  const [stale, setStale] = useState(false);
+  const isAuthRelevantSubmission =
+    navigation.state !== "idle" &&
+    navigation.formMethod != null &&
+    navigation.formMethod !== "GET";
+  if (isAuthRelevantSubmission && !stale) {
+    setStale(true);
+  }
+
+  useEffect(() => {
+    if (isAuthRelevantSubmission) {
+      return;
+    }
+    const controller = new AbortController();
+    function apply(token: unknown) {
+      // A superseded request is aborted; the next one owns the state.
+      if (controller.signal.aborted) {
+        return;
+      }
+      setStale(false);
+      setState({
+        known: true,
+        token: typeof token === "string" ? token : null,
+      });
+    }
+    fetch(CUSTOMER_ACCESS_TOKEN_PATH, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    })
+      .then((response) =>
+        response.ok
+          ? (response.json() as Promise<{ customerAccessToken?: unknown }>)
+          : null,
+      )
+      .then((payload) => apply(payload?.customerAccessToken))
+      .catch(() => apply(null));
+    return () => controller.abort();
+  }, [location.key, isAuthRelevantSubmission]);
+
+  return { known: state.known && !stale, token: state.token };
 }
 
 function useIsHomeCheck() {
@@ -120,12 +189,41 @@ function useIsHomeCheck() {
   return delocalizePath(pathname) === "/";
 }
 
+/** True while scrolling down past the first screen of the page. */
+function useHideOnScrollDown(enabled: boolean) {
+  let [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let lastY = window.scrollY;
+    function onScroll() {
+      let y = window.scrollY;
+      let delta = y - lastY;
+      // Ignore trackpad jitter; slow scrolls still add up past it.
+      if (Math.abs(delta) < 4) {
+        return;
+      }
+      lastY = y;
+      setHidden(delta > 0 && y > 200);
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [enabled]);
+  return enabled && hidden;
+}
+
 export function Header() {
-  const { enableTransparentHeader, headerWidth, showHeaderCountrySelector } =
-    useThemeSettings<ThemeSettings>();
+  const {
+    enableTransparentHeader,
+    hideHeaderOnScroll,
+    headerWidth,
+    showHeaderCountrySelector,
+  } = useThemeSettings<ThemeSettings>();
   const isHome = useIsHomeCheck();
   const { y } = useWindowScroll();
   const routeError = useRouteError();
+  const hidden = useHideOnScrollDown(hideHeaderOnScroll);
 
   const scrolled = y >= 50;
   const enableTransparent = enableTransparentHeader && isHome && !routeError;
@@ -133,6 +231,7 @@ export function Header() {
 
   return (
     <header
+      {...getThemeElementProps(headerSettings.group)}
       className={cn(
         "z-10 w-full",
         "transition-all duration-300 ease-in-out",
@@ -141,6 +240,7 @@ export function Header() {
         "border-b border-gray-200",
         variants({ padding: headerWidth }),
         scrolled ? "shadow-header" : "shadow-none",
+        hidden && "-translate-y-full shadow-none",
         enableTransparent
           ? [
               "group/header fixed w-screen",
@@ -202,10 +302,15 @@ export function Header() {
 }
 
 function ShopifyAccountButton() {
-  const nonce = useNonce();
-  // The web component navigates to this URL itself, so it must already carry
-  // the market or sign-in drops the shopper onto the default storefront.
-  const signInUrl = usePrefixPathWithLocale("/account/login");
+  const { pathname, search } = useLocation();
+  // The web component navigates to this URL itself (a full document load, as
+  // Hydrogen's unprefixed login handler needs), so it must already carry the
+  // market or sign-in drops the shopper onto the default storefront. After
+  // signing in, the shopper returns to the page they were on.
+  const signInUrl = customerAccountLoginPath(
+    pathname + search,
+    resolveLocale(pathname),
+  );
   const accountRef = useRef<HTMLElement>(null);
   const shouldOpenWhenReadyRef = useRef(false);
   const rootData = useRouteLoaderData<RootLoader>("root");
@@ -218,35 +323,64 @@ function ShopifyAccountButton() {
       customElements.get("shopify-account") !== undefined,
   );
   const [isLoading, setIsLoading] = useState(false);
-  // Bootstrapped client-side via /api/cart (CartStoreSync) — the token must
-  // not be embedded in the SSR document, which stays anonymous so Oxygen
-  // can full-page cache it.
-  const customerAccessToken = useCartStore(
-    (state) => state.customerAccessToken,
-  );
-  // Until the auth state is known — first bootstrap response, re-checked
-  // after auth-mutating navigations like the logout redirect — mounting an
-  // active <shopify-account> with a stale/null token would open the wrong
-  // flow for shoppers who click during that window. Render an inert icon
-  // instead (the old Suspense fallback, which also re-suspended after
-  // actions revalidated the root loader's token promise).
-  const customerAccessTokenKnown = useCustomerAccessTokenKnown();
+  // Until the auth state is known — first token response, re-checked after
+  // auth-mutating submissions — mounting an active <shopify-account> with a
+  // stale/null token would open the wrong flow for shoppers who click during
+  // that window. Render an inert icon instead (the old Suspense fallback,
+  // which also re-suspended after actions revalidated the root loader's
+  // token promise).
+  const { known: customerAccessTokenKnown, token: customerAccessToken } =
+    useCustomerAccessToken();
+
+  const showAccount = customerAccessTokenKnown && componentsReady;
+  // <shopify-account> renders nothing until it has fetched the shop and
+  // customer, so swapping it in straight away blanks the icon for a network
+  // round trip. Keep Pilot's icon in the slot until the component has drawn
+  // its own button (it fires `shopify-render` on the document when it does).
+  const [accountRendered, setAccountRendered] = useState(false);
+
+  useEffect(() => {
+    const account = accountRef.current;
+    if (!(showAccount && account)) {
+      return;
+    }
+    function syncRendered() {
+      if (account?.shadowRoot?.querySelector(".account-button")) {
+        setAccountRendered(true);
+      }
+    }
+    syncRendered();
+    document.addEventListener("shopify-render", syncRendered);
+    return () => {
+      document.removeEventListener("shopify-render", syncRendered);
+      setAccountRendered(false);
+    };
+  }, [showAccount]);
+
+  useEffect(() => {
+    if (!(accountRendered && shouldOpenWhenReadyRef.current)) {
+      return;
+    }
+    shouldOpenWhenReadyRef.current = false;
+    accountRef.current?.shadowRoot
+      ?.querySelector<HTMLElement>(".account-button")
+      ?.click();
+  }, [accountRendered]);
 
   function warmAccountComponents(openWhenReady = false) {
     if (!(customerAccessTokenKnown && publicAccessToken && publicStoreDomain)) {
       return;
     }
+    if (openWhenReady) {
+      shouldOpenWhenReadyRef.current = true;
+    }
     if (componentsReady) {
-      if (openWhenReady) {
-        accountRef.current?.click();
-      }
       return;
     }
     if (openWhenReady) {
-      shouldOpenWhenReadyRef.current = true;
       setIsLoading(true);
     }
-    loadShopifyAccountComponents(nonce)
+    loadShopifyAccountComponents()
       .then(() => {
         setComponentsReady(true);
       })
@@ -258,49 +392,42 @@ function ShopifyAccountButton() {
       });
   }
 
-  useEffect(() => {
-    if (!(componentsReady && shouldOpenWhenReadyRef.current)) {
-      return;
-    }
-    shouldOpenWhenReadyRef.current = false;
-    requestAnimationFrame(() => accountRef.current?.click());
-  }, [componentsReady]);
-
-  if (!customerAccessTokenKnown) {
-    return (
-      <span aria-hidden="true">
-        <Icon name="user" className="h-5 w-5" />
-      </span>
-    );
-  }
-
-  if (!componentsReady) {
-    return (
-      <button
-        type="button"
-        className="flex h-8 w-8 items-center justify-center focus-visible:outline-hidden"
-        aria-label={isLoading ? "Loading account" : "Account"}
-        aria-busy={isLoading || undefined}
-        onClick={() => warmAccountComponents(true)}
-        onFocus={() => warmAccountComponents()}
-        onPointerEnter={() => warmAccountComponents()}
-      >
-        <Icon name="user" className="h-5 w-5" />
-      </button>
-    );
-  }
-
+  // One fixed 32px slot for every state (inert icon, intent button, web
+  // component), so resolving the login state never shifts the header.
   return (
-    <shopify-store
-      store-domain={publicStoreDomain}
-      public-access-token={publicAccessToken}
-      customer-access-token={customerAccessToken || undefined}
-    >
-      <shopify-account ref={accountRef} sign-in-url={signInUrl}>
-        <span slot="signed-out-avatar">
-          <Icon name="user" className="h-5 w-5" />
-        </span>
-      </shopify-account>
-    </shopify-store>
+    <div className="relative flex h-8 w-8 items-center justify-center">
+      {!accountRendered &&
+        (customerAccessTokenKnown ? (
+          <button
+            type="button"
+            className="flex h-8 w-8 items-center justify-center focus-visible:outline-hidden"
+            aria-label={isLoading ? "Loading account" : "Account"}
+            aria-busy={isLoading || undefined}
+            onClick={() => warmAccountComponents(true)}
+            onFocus={() => warmAccountComponents()}
+            onPointerEnter={() => warmAccountComponents()}
+          >
+            <Icon name="user" className="h-5 w-5" />
+          </button>
+        ) : (
+          <span aria-hidden="true" className="flex">
+            <Icon name="user" className="h-5 w-5" />
+          </span>
+        ))}
+      {showAccount && (
+        <shopify-store
+          store-domain={publicStoreDomain}
+          public-access-token={publicAccessToken}
+          customer-access-token={customerAccessToken || undefined}
+          className={cn("flex", !accountRendered && "invisible absolute")}
+        >
+          <shopify-account ref={accountRef} sign-in-url={signInUrl}>
+            <span slot="signed-out-avatar">
+              <Icon name="user" className="h-5 w-5" />
+            </span>
+          </shopify-account>
+        </shopify-store>
+      )}
+    </div>
   );
 }

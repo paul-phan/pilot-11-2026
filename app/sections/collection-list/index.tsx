@@ -1,4 +1,4 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import { layoutInputs, Section, type SectionProps } from "~/components/section";
 
 interface CollectionListProps extends SectionProps {}
@@ -13,11 +13,11 @@ export default CollectionList;
 export const schema = createSchema({
   type: "collection-list",
   title: "Collection list",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/collection-list.v2.webp?v=1797482863",
   limit: 1,
   childTypes: ["subheading", "heading", "paragraph", "collections-items"],
-  enabledOn: {
-    pages: ["COLLECTION_LIST"],
-  },
+  enabled: ({ page }) => page.type === "COLLECTION_LIST",
   settings: [
     {
       group: "Layout",

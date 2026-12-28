@@ -1,5 +1,8 @@
 import * as Accordion from "@radix-ui/react-accordion";
-import { createSchema, type HydrogenComponentProps } from "@weaverse/hydrogen";
+import {
+  createSchema,
+  type WeaverseComponentProps,
+} from "@weaverse/hydrogen/react-router";
 import { useLoaderData } from "react-router";
 import { Icon } from "~/components/icon";
 import Link from "~/components/link";
@@ -12,7 +15,7 @@ function getExcerpt(text: string) {
   return match?.length ? match[0] : text;
 }
 
-interface CollapsibleDetailsProps extends HydrogenComponentProps {
+interface CollapsibleDetailsProps extends WeaverseComponentProps {
   showShippingPolicy: boolean;
   showRefundPolicy: boolean;
 }
@@ -92,9 +95,7 @@ export const schema = createSchema({
   type: "mp--collapsible-details",
   title: "Collapsible details",
   limit: 1,
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   settings: [
     {
       group: "General",

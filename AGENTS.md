@@ -2,7 +2,7 @@
 
 This file provides guidance to AI agents (Claude, GitHub Copilot, Cursor, etc.) when working with code in this repository.
 
-> **Canonical agent instructions:** `AGENTS.md` is the source of truth and may always be updated. Root `CLAUDE.md` is a relative symlink to it and must never become a separate copy. Push completed instruction changes to the repository's default branch.
+> **Canonical agent instructions:** `AGENTS.md` is the source of truth and may always be updated. Root `CLAUDE.md` is a regular file that only imports it (`@AGENTS.md`), so the template installs on Windows without symlinks. Never turn it into a copy or a symlink. Push completed instruction changes to the repository's default branch.
 
 ## Spec Maintenance
 > **Required SDD convention:** Every agent MUST read and follow [`.claude/rules/spec-driven-development.md`](./.claude/rules/spec-driven-development.md), the canonical companion rule. Summary only:
@@ -21,6 +21,10 @@ This file provides guidance to AI agents (Claude, GitHub Copilot, Cursor, etc.) 
   manifest, sensitivity marking, and safe composition.
 - **`DESIGN.md`** — brand tokens, accessibility requirements, component rules,
   and prohibited patterns.
+- **`.agents/skills/` and `.claude/skills/`** — Hydrogen's own skills, copied
+  from `@shopify/hydrogen` by `npx @shopify/hydrogen skills sync`. Don't edit
+  them; re-run the sync after upgrading `@shopify/hydrogen` (`npm run dev`
+  warns when they drift).
 
 Weaverse schema changes must be accompanied by a regenerated manifest:
 
@@ -33,12 +37,12 @@ CI fails when the committed manifest is stale.
 
 ## Project Overview
 
-This is **Pilot**, a Shopify Hydrogen theme powered by Weaverse - a visual page builder for Hydrogen storefronts. The project is built with React 19, TypeScript, React Router 7, Tailwind CSS v4, and Vite+ 1.3.0 static checks. It runs on the Node.js ranges declared in `package.json`.
+This is **Pilot**, a Shopify Hydrogen theme powered by Weaverse - a visual page builder for Hydrogen storefronts. The project is built with React 19, TypeScript, React Router 8, Tailwind CSS v4, and Vite+ static checks. It runs on the Node.js ranges declared in `package.json`.
 
 ## Architecture Overview
 
 ### Route Structure
-Routes are defined in `app/routes.ts` using React Router v7's programmatic routing with Hydrogen's `hydrogenRoutes` wrapper (migrated from flat file-based routing in v7.0.0). All routes support internationalization via the `:locale?` prefix:
+Routes are defined in `app/routes.ts` using React Router 8's programmatic routing. All routes support internationalization via the `:locale?` prefix:
 - Homepage: `routes/home.tsx`
 - Products: `routes/products/product.tsx` (`:productHandle`)
 - Collections: `routes/collections/collection.tsx` (`:collectionHandle`)
@@ -49,14 +53,20 @@ Routes are defined in `app/routes.ts` using React Router v7's programmatic routi
 - Blogs: `routes/blogs/blog.tsx`, `routes/blogs/article.tsx`
 - SEO: `routes/seo/robots.ts`, `routes/seo/sitemap.ts`
 
-**Adding New Routes**: Always add new routes to `app/routes.ts` using the `route()`, `index()`, `layout()`, and `prefix()` helpers from `@react-router/dev/routes`. Non-HTML resource routes served from the site root (e.g. `robots.txt`, `manifest.webmanifest`) are registered top-level, outside the `:locale?` prefix.
+**Hydrogen-owned routes**: `@shopify/hydrogen` 2026.10 is a request-handler library. `server.ts` builds the request context (`app/.server/context.ts`) and calls `handleShopifyRoutes` before React Router, so these paths are answered there and must not get route files: `/api/cart` (plus Pilot's `/api/cart/buyer-identity` and `/api/cart/gift-cards` in `app/.server/cart.ts`), `/api/predictive-search`, `/api/account/token`, the Storefront API proxy (`/api/{version}/graphql.json`, `/__shopify/*`), `/checkout`, cart and buy permalinks with `payment` (Shop Pay), discount links (`/discount/{code}`), and Customer Account OAuth (`/account/login|authorize|refresh|logout`). Except for discount links, which keep their market prefix (`/{locale}/discount/{code}`), these paths are never market-prefixed; the market comes from the page's `Referer` (`resolveRequestLocale`). Link to the account paths with plain `<a>`/`<form>`, not `<Link>`/`<Form>`.
+
+**Markets**: Switching markets is a full page load, as Hydrogen expects (one locale per page load: `<ShopifyScripts>`, analytics, consent and third-party scripts start once with the document's market). The market selector (`app/components/layout/country-selector/market-form.tsx`) posts to `/api/cart/buyer-identity`, which moves the cart to the new market and redirects to the same page in that market. Don't turn it into a client-side navigation. Links inside one market stay client-side. `/{locale}/cart/checkout` also moves the cart to the URL's market before redirecting to checkout. In development, Hydrogen's `no LocaleProvider` warning on market-prefixed pages is expected ([#278](https://github.com/Weaverse/pilot/issues/278)).
+
+**Adding New Routes**: Always add new routes to `app/routes.ts` using the `route()`, `index()`, `layout()`, and `prefix()` helpers from `@react-router/dev/routes`. Non-HTML resource routes served from the site root (e.g. `robots.txt`, `manifest.webmanifest`) are registered top-level, outside the `:locale?` prefix. Market-prefixed resource routes (no default export) go under the `routes/market-guard-resources.ts` layout, not the page layout: their requests skip layout loaders, so only its middleware 404s unsupported markets.
 
 ### Key Architectural Patterns
 
 1. **Parallel Data Loading**: Every page route loads Weaverse data alongside GraphQL queries using `Promise.all()`:
    ```typescript
    const [{ shop, product }, weaverseData, productReviews] = await Promise.all([
-     storefront.query(PRODUCT_QUERY, { variables }),
+     storefront
+       .graphql(PRODUCT_QUERY, { variables, cache: CACHE_DEFAULT })
+       .then(unwrapStorefront),
      weaverse.loadPage({ type: "PRODUCT", handle }),
      getJudgeMeProductReviews({ context, handle }),
    ]);
@@ -71,6 +81,10 @@ Routes are defined in `app/routes.ts` using React Router v7's programmatic routi
    - GraphQL fragments in `/app/graphql/fragments.ts`
    - Complete queries in `/app/graphql/queries.ts`
    - Route loaders handle all data fetching server-side
+   - Documents are written with `gql()` from `@shopify/hydrogen` (fragments compose via its second argument, never `${}` interpolation). Customer Account documents use `gql` from `@shopify/hydrogen/customer-account`.
+   - `storefront.graphql(doc, { variables, cache })` returns `{ data, errors }`; unwrap with `unwrapStorefront` (`~/utils/storefront`) to throw on errors like classic `storefront.query` did.
+   - Every query passes an explicit `cache` (`CACHE_DEFAULT`, `CACHE_SHORT`, `CACHE_LONG`, `CACHE_NONE` from `~/utils/cache`); there is no implicit default.
+   - Don't pass `country`/`language` in `variables`: the client injects them from the request context into `$country`/`$language` (Shopify's provider language, e.g. `ZH_TW`).
    - Use `routeHeaders` for consistent cache control
 
 4. **Styling**:
@@ -80,18 +94,15 @@ Routes are defined in `app/routes.ts` using React Router v7's programmatic routi
    - Oxfmt sorts Tailwind classes in `clsx`, `cva`, and `cn` functions
 
 5. **Type Safety**:
-   - GraphQL types are auto-generated via codegen
+   - GraphQL result types are inferred from `gql()` documents by `@shopify/hydrogen/ts-plugin` (no codegen): `type XQuery = StorefrontApi.ResultOf<typeof X_QUERY>`, exported next to the document. Shared fragment types live in `app/graphql/fragments.ts`.
+   - `npm run typecheck` runs `react-router typegen`, `tsc` and `hydrogen gql check --fail-on-warn` (invalid or deprecated fields fail it).
    - Path alias `~/` maps to `/app/` directory
-   - Strict TypeScript configuration
-   - Two separate codegen outputs:
-     - `storefront-api.generated.d.ts` - For all storefront queries (excludes account routes)
-     - `customer-account-api.generated.d.ts` - For customer account queries (only in `*.account*.{ts,tsx,js,jsx}` files)
 
 ### Important Integrations
 
 - **Weaverse**: Visual page builder - sections must be registered in `/app/weaverse/components.ts`
 - **Judge.me**: Product reviews integration via utilities in `/app/utils/judgeme.ts`
-- **Combined Listings**: Product grouping system via `/app/utils/combined-listings.ts`
+- **Combined Listings**: Option values that belong to another product of a listing link to that product (`app/components/product/product-option-values.tsx`); filtering and grouping listings is a docs cookbook, not built in
 - **Customer Accounts**: New Shopify Customer Account API support (OAuth-based)
 - **Radix UI**: For accessible UI primitives (accordion, dialog, dropdown, etc.)
 - **Swiper**: For carousel/slideshow functionality
@@ -102,10 +113,10 @@ Routes are defined in `app/routes.ts` using React Router v7's programmatic routi
 1. **Creating a New Section**:
   ```typescript
   // app/sections/my-section/index.tsx
-  import { createSchema, type HydrogenComponentProps } from '@weaverse/hydrogen';
+  import { createSchema, type WeaverseComponentProps } from '@weaverse/hydrogen/react-router';
   import type { ComponentRef } from 'react';
 
-  interface MyProps extends HydrogenComponentProps {
+  interface MyProps extends WeaverseComponentProps {
     heading: string;
     ref?: React.Ref<HTMLDivElement>;
   }
@@ -139,21 +150,21 @@ Routes are defined in `app/routes.ts` using React Router v7's programmatic routi
 
 ### Customer Account Local Development
 
-See [`.weaverse/docs/customer-account-local-dev.md`](.weaverse/docs/customer-account-local-dev.md) for the full guide on running locally with Customer Account API support (`nr dev:ca`).
+See [`.weaverse/docs/customer-account-local-dev.md`](.weaverse/docs/customer-account-local-dev.md) for the full guide on running locally with Customer Account API support (`npm run dev:https`).
 
 ### Environment Configuration
 
-Required environment variables are defined in `env.d.ts`. The project uses `@shopify/hydrogen` and `@shopify/remix-oxygen` for environment handling.
+Required environment variables are defined in `env.d.ts` (`Env`) and listed in `.env.example`. Oxygen injects `PRIVATE_STOREFRONT_API_TOKEN` for a linked storefront; without it the public token is used.
 
 ### Vite+ Static Checks
 
-The project uses Vite+ 1.3.0 with Oxlint and Oxfmt for static checks:
+Use the Vite+ version pinned in `package.json` for Oxlint and Oxfmt static checks:
 - Double quotes for strings
 - Semicolons always
 - Trailing commas
 - Sorted Tailwind classes in `clsx`, `cva`, and `cn` functions
 - `npm run typecheck` remains the explicit TypeScript gate
-- Linux CI uses `npm run typecheck:ci` with exactly pinned `tsrs`. Keep `npm run typecheck` and `typescript` for other platforms and framework/tool JS APIs: this experimental TS7 compiler is not a global TypeScript replacement. Recheck Linux diagnostics and source coverage before changing the pin ([Weaverse/pilot#200](https://github.com/Weaverse/pilot/issues/200)).
+- Linux CI uses `npm run typecheck:ci` with exactly pinned `tsrs`. Keep `npm run typecheck` and `typescript` for other platforms and framework/tool JS APIs: this TS7 compiler is not a global TypeScript replacement. Recheck Linux diagnostics and source coverage before changing the pin ([Weaverse/pilot#200](https://github.com/Weaverse/pilot/issues/200)).
 - SonarJS cognitive complexity runs through Oxlint with error max 50
 
 ## Code Conventions
@@ -182,46 +193,50 @@ The project uses Vite+ 1.3.0 with Oxlint and Oxfmt for static checks:
 ### Styling
 
 - Use Tailwind CSS
-- Use `cn()` from `lib/cn` for conditional classes (No string templates)
+- Use `cn()` from `~/utils/cn` for conditional classes (No string templates)
 - Use `cva` for building component class variants, not objects or arrays
 
 ## Common Pitfalls to Avoid
 
-1. **GraphQL Codegen**: Always run `npm run codegen` after modifying GraphQL queries/fragments
+1. **GraphQL**: Run `npm run typecheck` after modifying GraphQL documents; it validates them against the bundled Storefront/Customer Account schemas
 2. **Route Registration**: New routes must be added to `/app/routes.ts` (not file-based routing anymore)
 3. **Weaverse Registration**: New sections must be registered in `/app/weaverse/components.ts`
 4. **Route Caching**: Use `routeHeaders` export for consistent cache control
-5. **Customer Account Queries**: Only use in `*.account*.{ts,tsx,js,jsx}` files - this naming pattern is critical
+5. **Customer Account Queries**: Run them through `context.customerAccount.graphql(doc, { variables })`, which attaches the customer's token and redirects to login when signed out
 6. **Parallel Loading**: Always use `Promise.all()` for multiple data fetches in loaders
 7. **Type Safety**: Avoid `any` type when possible, use `unknown` if escape hatch needed, properly type all Weaverse section props
-8. **Combined Listings**: Use utility functions from `/app/utils/combined-listings.ts` for product filtering and grouping logic
-9. **Package Manager**: Use npm (not pnpm) - the project is configured for npm package management
+8. **Package Manager**: Use npm (not pnpm) - the project is configured for npm package management
 
 ## Weaverse Component Development Guide
 
 > Build Shopify Hydrogen storefronts with Weaverse visual page builder.
 > Docs: https://docs.weaverse.io | GitHub: https://github.com/Weaverse/pilot
 
-**This section covers the most common patterns inline.** For the full, always-up-to-date reference (including advanced features, migration guides, and copy-paste examples), see the [Weaverse Hydrogen Skills repo](https://github.com/Weaverse/skills):
+**This section covers the most common patterns inline.** For the full reference (including advanced features, migration guides, and copy-paste examples), see the `weaverse-hydrogen` skill in the [Shopify Hydrogen Skills pack](https://github.com/Weaverse/shopify-hydrogen-skills) (install with `npx skills add Weaverse/shopify-hydrogen-skills`). The older `Weaverse/skills` repository is archived.
 
 ```
-references/01-project-structure.md     — Project structure & file anatomy
-references/02-creating-components.md   — Component creation & registration
-references/03-component-schema.md      — createSchema(), settings, childTypes, presets
-references/04-input-settings.md        — All input types & configurations
-references/05-data-fetching.md         — Loaders, Storefront API, caching
-references/06-styling-theming.md       — Tailwind, theme settings, CVA, CSS variables
-references/07-react-router-7.md        — React Router v7 conventions
-references/08-hydrogen-fundamentals.md — Hydrogen framework essentials
-references/09-deployment.md            — Oxygen, Docker, env vars
-references/10-weaverse-api.md          — All hooks & WeaverseClient API
-references/11-advanced-features.md     — Localization, data connectors, CSP
-references/12-pilot-theme.md           — Pilot-specific patterns & conventions
-references/13-migration-v5.md          — Remix → React Router v7 migration
+skills/weaverse-hydrogen/references/01-project-structure.md          — Project structure & file anatomy
+skills/weaverse-hydrogen/references/02-creating-components.md        — Component creation & registration
+skills/weaverse-hydrogen/references/03-component-schema.md           — createSchema(), settings, childTypes, presets
+skills/weaverse-hydrogen/references/04-input-settings.md             — All input types & configurations
+skills/weaverse-hydrogen/references/05-data-fetching.md              — Loaders, Storefront API, caching
+skills/weaverse-hydrogen/references/06-styling-theming.md            — Tailwind, theme settings, CVA, CSS variables
+skills/weaverse-hydrogen/references/07-react-router-7.md             — React Router v7 conventions
+skills/weaverse-hydrogen/references/08-hydrogen-fundamentals.md      — Hydrogen framework essentials
+skills/weaverse-hydrogen/references/09-deployment.md                 — Oxygen, Docker, env vars
+skills/weaverse-hydrogen/references/10-weaverse-api.md               — All hooks & WeaverseClient API
+skills/weaverse-hydrogen/references/11-advanced-features.md          — Localization, data connectors, CSP
+skills/weaverse-hydrogen/references/12-pilot-theme.md                — Pilot-specific patterns & conventions
+skills/weaverse-hydrogen/references/13-migration-v5.md               — Remix → React Router v7 migration
+skills/weaverse-hydrogen/references/14-sdk-caching-and-diagnostics.md — SDK caching & diagnostics
 ```
 
-> **Tip for agents:** If anything below is insufficient or outdated, fetch the relevant file directly from:
-> `https://raw.githubusercontent.com/Weaverse/skills/main/references/<filename>`
+The pack also has `hydrogen-cookbooks`, `hydrogen-upgrades` and `theme-update` skills. Pilot's own copies of the cookbooks and upgrade guides live in `.guides/` and track this theme's code.
+
+> **Tip for agents:** If anything below is insufficient, fetch the relevant file directly from:
+> `https://raw.githubusercontent.com/Weaverse/shopify-hydrogen-skills/main/skills/weaverse-hydrogen/references/<filename>`
+>
+> Until [Weaverse/shopify-hydrogen-skills#8](https://github.com/Weaverse/shopify-hydrogen-skills/issues/8) lands, the pack may still describe classic Hydrogen and `@weaverse/hydrogen` 5 APIs. Where it disagrees with this file or the code, this file and the code win.
 
 ### Component Anatomy
 
@@ -236,7 +251,7 @@ export default MySection;
 export let schema = createSchema({ ... });
 
 // 3. Loader export (optional) — server-side data fetching
-export let loader = async (args: ComponentLoaderArgs<DataType>) => { ... };
+export let loader = async (args: WeaverseComponentLoaderArgs<DataType>) => { ... };
 ```
 
 **Key rules:**
@@ -249,9 +264,9 @@ export let loader = async (args: ComponentLoaderArgs<DataType>) => { ... };
 ### Minimal Section Example
 
 ```tsx
-import { createSchema, type HydrogenComponentProps } from '@weaverse/hydrogen';
+import { createSchema, type WeaverseComponentProps } from '@weaverse/hydrogen/react-router';
 
-interface BannerProps extends HydrogenComponentProps {
+interface BannerProps extends WeaverseComponentProps {
   heading: string;
   description: string;
 }
@@ -290,7 +305,7 @@ export let schema = createSchema({
 import * as MySection from '~/sections/my-section';
 import * as HeroBanner from '~/sections/hero-banner';
 
-export let components: HydrogenComponent[] = [
+export let components: WeaverseComponent[] = [
   HeroBanner,
   MySection,
   // ...
@@ -304,11 +319,10 @@ export let schema = createSchema({
   type: 'my-component',        // Unique kebab-case ID
   title: 'My Component',       // Studio display name
   limit: 1,                    // Max instances per page (optional)
-  enabledOn: {                 // Restrict to page types (optional)
-    pages: ['PRODUCT', 'COLLECTION'],
-    // Page types: INDEX | PRODUCT | ALL_PRODUCTS | COLLECTION |
-    //             COLLECTION_LIST | PAGE | BLOG | ARTICLE | CUSTOM
-  },
+  // Restrict to page types (optional). `enabledOn.pages` is deprecated.
+  // Page types: INDEX | PRODUCT | ALL_PRODUCTS | COLLECTION |
+  //             COLLECTION_LIST | PAGE | BLOG | ARTICLE | CUSTOM
+  enabled: ({ page }) => page.type === 'PRODUCT' || page.type === 'COLLECTION',
   settings: [
     {
       group: 'Content',
@@ -361,19 +375,22 @@ export let schema = createSchema({
 ### Data Fetching with Loaders
 
 ```tsx
-import type { ComponentLoaderArgs, HydrogenComponentProps } from '@weaverse/hydrogen';
+import type { WeaverseComponentLoaderArgs, WeaverseComponentProps } from '@weaverse/hydrogen/react-router';
 
 type MyData = { collectionHandle: string };
 
-export let loader = async ({ weaverse, data }: ComponentLoaderArgs<MyData>) => {
+export let loader = async ({ weaverse, data }: WeaverseComponentLoaderArgs<MyData>) => {
   let { storefront } = weaverse;
-  return await storefront.query(COLLECTION_QUERY, {
-    variables: { handle: data.collectionHandle },
-  });
+  return unwrapStorefront(
+    await storefront.graphql(COLLECTION_QUERY, {
+      variables: { handle: data.collectionHandle },
+      cache: CACHE_DEFAULT,
+    }),
+  );
 };
 
 // Derive props type from loader return
-type Props = HydrogenComponentProps<Awaited<ReturnType<typeof loader>>> & MyData;
+type Props = WeaverseComponentProps<Awaited<ReturnType<typeof loader>>> & MyData;
 
 function MyComponent({ loaderData, collectionHandle, ...rest }: Props) {
   let collection = loaderData?.collection;
@@ -383,7 +400,7 @@ export default MyComponent;
 ```
 
 **Key patterns:**
-- `weaverse.storefront.query()` — Shopify Storefront API
+- `weaverse.storefront.graphql()` — Shopify Storefront API (pass an explicit `cache`)
 - `weaverse.fetchWithCache(url, options)` — External APIs with caching
 - Add `shouldRevalidate: true` on schema inputs that affect the loader
 
@@ -392,7 +409,7 @@ export default MyComponent;
 | API | Purpose |
 |-----|---------|
 | `createSchema()` | Define component schema |
-| `WeaverseClient` | Server-side client (initialized in `server.ts`) |
+| `WeaverseClient` | Server-side client (created in `app/.server/context.ts`) |
 | `weaverse.loadPage({ type, handle })` | Load page data in route loaders |
 | `weaverse.loadThemeSettings()` | Load global theme settings |
 | `weaverse.fetchWithCache(url)` | Cached external API fetching |
@@ -405,8 +422,8 @@ export default MyComponent;
 ### Theme Settings Pattern
 
 ```tsx
-// app/components/GlobalStyle.tsx
-import { useThemeSettings } from '@weaverse/hydrogen';
+// app/weaverse/style.tsx
+import { useThemeSettings } from '@weaverse/hydrogen/react-router';
 
 export function GlobalStyle() {
   let settings = useThemeSettings();
@@ -429,7 +446,12 @@ export async function loader({ context, params }: LoaderFunctionArgs) {
   const { storefront, weaverse } = context;
 
   const [shopifyData, weaverseData] = await Promise.all([
-    storefront.query(PRODUCT_QUERY, { variables: { handle: params.productHandle } }),
+    storefront
+      .graphql(PRODUCT_QUERY, {
+        variables: { handle: params.productHandle },
+        cache: CACHE_DEFAULT,
+      })
+      .then(unwrapStorefront),
     weaverse.loadPage({ type: 'PRODUCT', handle: params.productHandle }),
   ]);
 

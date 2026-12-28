@@ -1,7 +1,10 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
-import type { ProductCardFragment } from "storefront-api.generated";
-import { ProductCard } from "~/components/product-card";
+import type { ProductCardFragment } from "~/graphql/fragments";
+import {
+  ProductCard,
+  type ProductCardViewContext,
+} from "~/components/product-card";
 import { useProductGridStore } from "./store";
 
 interface ProductsLoadedOnScrollProps {
@@ -9,10 +12,11 @@ interface ProductsLoadedOnScrollProps {
   inView: boolean;
   nextPageUrl: string;
   hasNextPage: boolean;
-  state: any;
+  state: unknown;
   minCardWidth: number;
   gapX: number;
   gapY: number;
+  viewContext: Extract<ProductCardViewContext, "collection" | "search">;
 }
 
 export function ProductsLoadedOnScroll({
@@ -24,6 +28,7 @@ export function ProductsLoadedOnScroll({
   minCardWidth,
   gapX,
   gapY,
+  viewContext,
 }: ProductsLoadedOnScrollProps) {
   const navigate = useNavigate();
   let setDisplayedCount = useProductGridStore((s) => s.setDisplayedCount);
@@ -51,13 +56,14 @@ export function ProductsLoadedOnScroll({
           columnGap: `${gapX}px`,
         } as React.CSSProperties
       }
-      className="grid w-full grid-cols-[repeat(auto-fill,minmax(var(--min-card-width),1fr))]"
+      className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(var(--min-card-width),100%),1fr))]"
     >
       {nodes.map((product, index) => (
         <ProductCard
           key={product.id}
           product={product}
           aboveTheFold={index < 4}
+          viewContext={viewContext}
         />
       ))}
     </div>

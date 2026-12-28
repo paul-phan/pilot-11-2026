@@ -56,7 +56,9 @@ export async function loadRegisteredComponents() {
       // `@weaverse/schema`, which is ESM-only. Letting Node externalize it
       // would hit that broken CJS path. Routing the packages through Vite
       // resolves their ESM entrypoints, matching how the storefront builds.
-      noExternal: [/^@weaverse\//],
+      // `react-use/esm/*` files import siblings without extensions, which
+      // Node's ESM resolver rejects; Vite resolves them.
+      noExternal: [/^@weaverse\//, "react-use"],
     },
     logLevel: "error",
   });
@@ -87,7 +89,7 @@ export async function loadRegisteredComponents() {
 export async function buildManifest(options = {}) {
   const [{ generateComponentManifest }, { default: pkg }, components] =
     await Promise.all([
-      import("@weaverse/schema/manifest"),
+      import("@weaverse/hydrogen/manifest"),
       import("../package.json", { with: { type: "json" } }),
       loadRegisteredComponents(),
     ]);

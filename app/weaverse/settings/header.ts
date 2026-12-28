@@ -1,4 +1,4 @@
-import type { InspectorGroup } from "@weaverse/hydrogen";
+import type { InspectorGroup } from "@weaverse/hydrogen/react-router";
 
 export const headerSettings = {
   group: "Header",
@@ -22,6 +22,14 @@ export const headerSettings = {
       name: "enableTransparentHeader",
       defaultValue: false,
       helpText: "Header is transparent in home page only.",
+    },
+    {
+      type: "switch",
+      label: "Hide header on scroll down",
+      name: "hideHeaderOnScroll",
+      defaultValue: false,
+      helpText:
+        "The header slides away while scrolling down and comes back on scroll up.",
     },
     {
       type: "image",

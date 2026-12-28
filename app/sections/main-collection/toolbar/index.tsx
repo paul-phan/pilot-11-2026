@@ -1,9 +1,14 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { createSchema, type HydrogenComponentProps } from "@weaverse/hydrogen";
+import { getSortByValue } from "@shopify/hydrogen";
+import {
+  createSchema,
+  useItemInstance,
+  type WeaverseComponentProps,
+} from "@weaverse/hydrogen/react-router";
 import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { useLoaderData } from "react-router";
-import type { CollectionQuery } from "storefront-api.generated";
+import type { CollectionQuery } from "~/routes/collections/collection-query";
 import { BreadCrumb } from "~/components/breadcrumb";
 import { Button } from "~/components/button";
 import { Icon } from "~/components/icon";
@@ -12,20 +17,39 @@ import { useProductGridStore } from "~/components/product-grid/store";
 import { ScrollArea } from "~/components/scroll-area";
 import { ShopifyInboxOverlayGuard } from "~/components/shopify-inbox";
 import { usePrefixPathWithLocale } from "~/hooks/use-prefix-path-with-locale";
-import type { SortParam } from "~/types/others";
 import { cn } from "~/utils/cn";
 import { Filters, type FiltersProps } from "../filters/filters";
 
-const SORT_OPTIONS: Array<{ label: string; key: SortParam }> = [
-  { label: "Featured", key: "featured" },
-  { label: "Relevance", key: "relevance" },
-  { label: "Price, (low to high)", key: "price-low-high" },
-  { label: "Price, (high to low)", key: "price-high-low" },
-  { label: "Best selling", key: "best-selling" },
-  { label: "Newest", key: "newest" },
+const SORT_OPTIONS = [
+  { label: "Featured", value: getSortByValue("COLLECTION_DEFAULT", false) },
+  { label: "Price, (low to high)", value: getSortByValue("PRICE", false) },
+  { label: "Price, (high to low)", value: getSortByValue("PRICE", true) },
+  { label: "Best selling", value: getSortByValue("BEST_SELLING", false) },
+  { label: "Newest", value: getSortByValue("CREATED", true) },
 ];
 
-function FiltersDrawer({ filterSettings }: { filterSettings?: FiltersProps }) {
+/**
+ * The filters with the settings of the page's Filters section (the desktop
+ * sidebar), or the defaults when the page has none. Mounted when the drawer
+ * opens, so it reads the current settings each time.
+ */
+function DrawerFilters() {
+  const settings = useItemInstance({ type: "mc--filters" })?.data as
+    | FiltersProps
+    | undefined;
+  return (
+    <Filters
+      className="px-4 pb-4"
+      expandFilters={settings?.expandFilters}
+      showFiltersCount={settings?.showFiltersCount}
+      enableSwatches={settings?.enableSwatches}
+      displayAsButtonFor={settings?.displayAsButtonFor}
+      filterItemsLimit={settings?.filterItemsLimit}
+    />
+  );
+}
+
+function FiltersDrawer() {
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>
@@ -72,7 +96,7 @@ function FiltersDrawer({ filterSettings }: { filterSettings?: FiltersProps }) {
               </Dialog.Close>
             </div>
             <ScrollArea className="max-h-[calc(100vh-4.5rem)]" size="sm">
-              <Filters className="px-4 pb-4" {...filterSettings} />
+              <DrawerFilters />
             </ScrollArea>
           </div>
         </Dialog.Content>
@@ -90,7 +114,7 @@ interface CollectionToolbarData {
 }
 
 interface CollectionToolbarProps
-  extends HydrogenComponentProps, CollectionToolbarData {}
+  extends WeaverseComponentProps, CollectionToolbarData {}
 
 function CollectionToolbar(props: CollectionToolbarProps) {
   const {

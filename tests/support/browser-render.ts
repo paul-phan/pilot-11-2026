@@ -87,23 +87,26 @@ export async function apiRequestsFrom({
   pathname: string;
   rootData?: Record<string, unknown>;
   wrapInTranslationProvider?: boolean;
-  /** Clicked after mount, for components that only request once opened. */
-  click?: string;
+  /**
+   * Clicked after mount, in order, for components that only request once
+   * opened. Each click waits until its target is enabled.
+   */
+  click?: string | string[];
 }): Promise<string[]> {
   const theme = {
     pcardEnableQuickShop: true,
-    ...((rootData?.weaverseTheme as { theme?: object })?.theme ?? {}),
+    ...(rootData?.weaverseTheme as { theme?: object })?.theme,
   };
 
   const entrySource = `
     import { createElement } from "react";
     import { createRoot } from "react-dom/client";
     import { createBrowserRouter, RouterProvider } from "react-router";
-    import { TranslationProvider } from "@weaverse/hydrogen";
+    import { TranslationProvider } from "@weaverse/hydrogen/react-router";
     import { ${exportName} as Subject } from ${JSON.stringify(new URL(entry, APP_DIR).pathname)};
 
     const loaderData = ${JSON.stringify({
-      ...(rootData ?? {}),
+      ...rootData,
       weaverseTheme: {
         theme,
         staticContent: {},
@@ -219,11 +222,11 @@ export async function apiRequestsFrom({
       );
     });
 
-    if (click) {
+    for (const selector of click ? [click].flat() : []) {
       // Quick shop only fetches once a shopper opens it, which is the
       // behaviour under test: the URL is built during render but requested
       // here, and only the request proves which one the component uses.
-      await page.click(click);
+      await page.click(selector, { timeout: 5000 });
     }
 
     // The request is issued from an effect, and these components have no

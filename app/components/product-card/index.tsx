@@ -1,15 +1,16 @@
-import { Money, mapSelectedProductOptionToObject } from "@shopify/hydrogen";
+import { ProductView } from "@shopify/hydrogen/react";
 import type { MoneyV2 } from "@shopify/hydrogen/storefront-api-types";
-import { IMAGES_PLACEHOLDERS, useThemeSettings } from "@weaverse/hydrogen";
+import {
+  IMAGES_PLACEHOLDERS,
+  useThemeSettings,
+} from "@weaverse/hydrogen/react-router";
 import clsx from "clsx";
 import { useState } from "react";
 import { useViewTransitionState } from "react-router";
-import type {
-  ProductCardFragment,
-  ProductVariantFragment,
-} from "storefront-api.generated";
 import { Image } from "~/components/image";
 import { Link } from "~/components/link";
+import { Money } from "~/components/money";
+import { useClaimImageExpandForCard } from "~/components/product-media/image-expand";
 import {
   type BadgeStyleSettings,
   BestSellerBadge,
@@ -21,6 +22,10 @@ import {
 import { VariantPrices } from "~/components/product/variant-prices";
 import { RevealUnderline } from "~/components/reveal-underline";
 import { Spinner } from "~/components/spinner";
+import type {
+  ProductCardFragment,
+  ProductVariantFragment,
+} from "~/graphql/fragments";
 import { usePrefixPathWithLocale } from "~/hooks/use-prefix-path-with-locale";
 import JudgemeStarsRating from "~/sections/main-product/judgeme-stars-rating";
 import type { ThemeSettings } from "~/types/weaverse";
@@ -28,14 +33,19 @@ import { calculateAspectRatio } from "~/utils/image";
 import { ProductCardOptions } from "./product-card-options";
 import { QuickShopTrigger } from "./quick-shop";
 
+/** Where a card shows, for its `shopify:product:view` Standard Event. */
+export type ProductCardViewContext = "collection" | "search" | "recommendation";
+
 export function ProductCard({
   product,
   className,
   aboveTheFold,
+  viewContext = "recommendation",
 }: {
   product: ProductCardFragment;
   className?: string;
   aboveTheFold?: boolean;
+  viewContext?: ProductCardViewContext;
 }) {
   let {
     pcardBackgroundColor,
@@ -83,14 +93,15 @@ export function ProductCard({
     `/products/${product.handle}`,
   );
   const isTransitioning = useViewTransitionState(productPageHref);
+  const claimImageExpand = useClaimImageExpandForCard();
 
   const { images, badges, priceRange } = product;
   const { minVariantPrice, maxVariantPrice } = priceRange;
 
   const firstVariant = product.selectedOrFirstAvailableVariant;
   const params = new URLSearchParams(
-    mapSelectedProductOptionToObject(
-      (selectedVariant || firstVariant)?.selectedOptions || [],
+    ((selectedVariant || firstVariant)?.selectedOptions || []).map(
+      ({ name, value }) => [name, value],
     ),
   );
 
@@ -113,6 +124,7 @@ export function ProductCard({
   // Use placeholder if no image exists
   if (!image) {
     image = {
+      id: "placeholder",
       url: IMAGES_PLACEHOLDERS.image,
       altText: `Picture of ${product.title}`,
       width: 800,
@@ -120,9 +132,14 @@ export function ProductCard({
     };
   }
 
+  // Hydrogen's view element is the card root: it sends `shopify:product:view`
+  // once, when half of the card is visible. It needs a box (`block`) to be
+  // measured.
   return (
-    <div
-      className={clsx("rounded-md", className)}
+    <ProductView
+      product={product}
+      context={viewContext}
+      className={clsx("block rounded-md", className)}
       style={
         {
           backgroundColor: pcardBackgroundColor,
@@ -134,7 +151,10 @@ export function ProductCard({
         <Link
           to={`/products/${product.handle}?${params.toString()}`}
           prefetch="intent"
-          onClick={() => setIsClicked(true)}
+          onClick={() => {
+            setIsClicked(true);
+            claimImageExpand();
+          }}
           className="group relative block aspect-(--pcard-image-ratio) overflow-hidden rounded-t-md"
         >
           {/* Loading skeleton overlay */}
@@ -291,6 +311,6 @@ export function ProductCard({
           )}
         />
       </div>
-    </div>
+    </ProductView>
   );
 }

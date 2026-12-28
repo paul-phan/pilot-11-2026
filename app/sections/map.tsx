@@ -1,4 +1,4 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import { cva, type VariantProps } from "class-variance-authority";
 import clsx from "clsx";
 import Heading from "~/components/heading";
@@ -112,6 +112,8 @@ export default function MapSection(props: MapSectionProps) {
 export const schema = createSchema({
   type: "map",
   title: "Map",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/map.v2.webp?v=1797482863",
   settings: [
     {
       group: "Layout",

@@ -1,8 +1,11 @@
-import { createSchema, type HydrogenComponentProps } from "@weaverse/hydrogen";
+import {
+  createSchema,
+  type WeaverseComponentProps,
+} from "@weaverse/hydrogen/react-router";
 import { useLoaderData } from "react-router";
 import type { loader as productRouteLoader } from "~/routes/products/product";
 
-interface ProductVendorProps extends HydrogenComponentProps {}
+interface ProductVendorProps extends WeaverseComponentProps {}
 
 export default function ProductVendor(props: ProductVendorProps) {
   const { ...rest } = props;
@@ -23,8 +26,6 @@ export const schema = createSchema({
   type: "mp--vendor",
   title: "Vendor",
   limit: 1,
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   settings: [],
 });

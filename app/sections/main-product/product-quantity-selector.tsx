@@ -1,4 +1,7 @@
-import { createSchema, type HydrogenComponentProps } from "@weaverse/hydrogen";
+import {
+  createSchema,
+  type WeaverseComponentProps,
+} from "@weaverse/hydrogen/react-router";
 import { useEffect } from "react";
 import { useLoaderData } from "react-router";
 import { create } from "zustand";
@@ -61,7 +64,7 @@ export function useProductQuantity(productId: string | undefined) {
   return { quantity, setQuantity };
 }
 
-interface ProductQuantitySelectorProps extends HydrogenComponentProps {
+interface ProductQuantitySelectorProps extends WeaverseComponentProps {
   labelText: string;
 }
 
@@ -87,9 +90,7 @@ export const schema = createSchema({
   type: "mp--quantity-selector",
   title: "Quantity selector",
   limit: 1,
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   settings: [
     {
       group: "General",
