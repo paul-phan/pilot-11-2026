@@ -1,13 +1,13 @@
 import {
   createSchema,
-  type HydrogenComponentProps,
+  type WeaverseComponentProps,
   type InspectorGroup,
-} from "@weaverse/hydrogen";
+} from "@weaverse/hydrogen/react-router";
 import { cn } from "~/utils/cn";
 
 type ProductHighlightsLayout = "list" | "grid";
 
-interface ProductHighlightsProps extends HydrogenComponentProps {
+interface ProductHighlightsProps extends WeaverseComponentProps {
   layout: ProductHighlightsLayout;
 }
 
@@ -51,9 +51,7 @@ export let schema = createSchema({
   title: "Product highlights",
   settings: [layoutGroup],
   childTypes: ["mp--highlight-item"],
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   presets: {
     children: [
       {

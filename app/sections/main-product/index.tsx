@@ -1,4 +1,4 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import clsx from "clsx";
 import { useLoaderData } from "react-router";
 import { layoutInputs, Section, type SectionProps } from "~/components/section";
@@ -32,11 +32,11 @@ export default function MainProduct(props: MainProductProps) {
 export const schema = createSchema({
   type: "main-product",
   title: "Main product",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/main-product.v2.webp?v=1797482863",
   childTypes: ["mp--media", "mp--info"],
   limit: 1,
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   settings: [{ group: "Layout", inputs: layoutInputs }],
   presets: {
     width: "stretch",

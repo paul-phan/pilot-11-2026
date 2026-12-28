@@ -1,29 +1,23 @@
 import { expect, test } from "@playwright/test";
-import type { AppLoadContext } from "react-router";
-import { createHydrogenRouterContext } from "../../app/.server/context";
+import type { AppContext } from "../../app/.server/context";
 import { getFeaturedProducts } from "../../app/utils/featured-products";
-import {
-  installWorkerCaches,
-  recordFetches,
-  TEST_ENV,
-  TEST_EXECUTION_CONTEXT,
-} from "../support/hydrogen-env";
+import { createTestContext } from "../support/hydrogen-env";
 import { loadAppModule } from "../support/render-app";
 
 /**
  * The two identities must stay apart at the boundary that actually issues
  * requests, not merely in the object that holds them.
  *
- * `weaverse.storefront.i18n` carries the market's public identity because the
- * installed client derives its Translation Manager locale from it. That object
- * is also what section loaders reach for, so any query that copies
- * `i18n.language` into its own variables sends `ZH` to Shopify — and this
- * store resolves bare `ZH` to English, so `/zh-cn` would serve an English
+ * The Weaverse client gets the market's public identity as its `locale`, for
+ * its Translation Manager key, while `weaverse.storefront` is the same client
+ * as `context.storefront`, carrying Shopify's provider language. Any query
+ * that copied the public `ZH` into its own variables would reach Shopify, and
+ * this store resolves bare `ZH` to English, so `/zh-cn` would serve an English
  * catalogue underneath correct Chinese theme copy.
  *
- * Hydrogen fills `$country`/`$language` from the storefront client's own
- * closure, but only for variables the caller left absent, so an explicit
- * variable silently wins. These assert what leaves the process: the `language`
+ * Hydrogen 2026.10 fills `$country`/`$language` from the request context and
+ * its types reject them in `variables`, but an untyped caller (a section
+ * loader handed `weaverse.storefront`) can still pass one. These assert what leaves the process: the `language`
  * in the Storefront POST body, and the `locale` in the translation URL.
  */
 
@@ -32,13 +26,20 @@ type Sent = { shopify: string[]; translation: string[] };
 /** Everything `run` sends, split by which provider it was addressed to. */
 async function sentBy(
   pathPrefix: string,
-  run: (context: AppLoadContext) => Promise<unknown>,
+  run: (context: AppContext) => Promise<unknown>,
 ): Promise<Sent> {
-  const restoreCaches = installWorkerCaches();
   const shopify: string[] = [];
+  const translation: string[] = [];
 
+  // One recorder for the whole request: the Weaverse client keeps the `fetch`
+  // it was constructed with, so the context is built under the same stub that
+  // later observes the theme load.
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/api/translation/static")) {
+      translation.push(new URL(url).searchParams.get("locale") ?? "");
+    }
     const body = init?.body;
     if (typeof body === "string" && body.includes("$language")) {
       const { variables } = JSON.parse(body) as {
@@ -54,32 +55,16 @@ async function sentBy(
     });
   }) as typeof globalThis.fetch;
 
-  let translation: string[] = [];
   try {
-    const context = (await createHydrogenRouterContext(
-      new Request(`https://shop.test${pathPrefix}/`),
-      TEST_ENV,
-      TEST_EXECUTION_CONTEXT,
-    )) as unknown as AppLoadContext;
+    const context = await createTestContext(`https://shop.test${pathPrefix}/`);
 
-    // The translation fetch is recorded separately: `recordFetches` replaces
-    // the same global, so the two observations cannot be interleaved.
-    //
     // The stubbed response is empty, so a loader may well throw while shaping
     // it. That happens strictly after the request went out, and the request is
     // what is under test.
     await run(context).catch(() => undefined);
-    globalThis.fetch = realFetch;
-
-    const { urls } = await recordFetches(() =>
-      context.weaverse.loadThemeSettings(),
-    );
-    translation = urls
-      .filter((url) => url.includes("/api/translation/static"))
-      .map((url) => new URL(url).searchParams.get("locale") ?? "");
+    await context.weaverse.loadThemeSettings();
   } finally {
     globalThis.fetch = realFetch;
-    restoreCaches();
   }
 
   return { shopify, translation };
@@ -111,9 +96,8 @@ test("every featured-products selection mode queries with the provider language"
   //
   // The `auto` case runs through the real section loader rather than calling
   // its helper directly, because the section hands the helper
-  // `weaverse.storefront` — the public identity — while a test calling
-  // `getFeaturedProducts(context.storefront)` hands it the provider enum and
-  // would pass no matter what the section does.
+  // `weaverse.storefront` rather than `context.storefront`, so only the real
+  // loader shows what that client sends.
   const { loader } = await loadAppModule<{
     loader: (args: { data: unknown; weaverse: unknown }) => Promise<unknown>;
   }>("sections/featured-products/index.tsx");
@@ -190,7 +174,7 @@ test("the featured-products helper keeps the provider language for any caller", 
 
 test("every Weaverse section loader queries with the provider language", async () => {
   // The four consumers above are the ones a review named. These are the rest
-  // of the same class — a loader reading `weaverse.storefront.i18n` and
+  // of the same class — a loader reading `weaverse.storefront.locale` and
   // copying it into its own query variables — so the guard covers the flow
   // rather than the reported instances.
   const cases = [
@@ -251,8 +235,8 @@ test("no Shopify query ever collapses to the bare public language", async () => 
 test("the page route queries Shopify with the provider language", async () => {
   // `regular-page` destructures its client off `context.weaverse`, so the
   // earlier sweep — which grepped `weaverse.storefront.i18n` — did not see it.
-  // The alias makes no difference to what is sent: that object carries the
-  // public identity, and copying it into `$language` sends `ZH`.
+  // The alias makes no difference to what is sent: it must carry the provider
+  // language, never the public `ZH`.
   const { loader } = await loadAppModule<{
     loader: (args: {
       request: Request;
@@ -341,27 +325,16 @@ test("page and article keep a non-Chinese market unchanged", async () => {
   }).toEqual({ page: ["DE"], article: ["DE"], translation: ["de-de"] });
 });
 
-test("the two clients keep different language identities", async () => {
-  // The invariant every test above depends on, asserted directly so a change
-  // to `weaverseStorefront` cannot quietly turn them into tautologies. If both
-  // clients ever agreed, the leak would be unobservable and the suite would
-  // pass while shipping English.
-  const restoreCaches = installWorkerCaches();
-  try {
-    const context = (await createHydrogenRouterContext(
-      new Request("https://shop.test/zh-hk/"),
-      TEST_ENV,
-      TEST_EXECUTION_CONTEXT,
-    )) as unknown as AppLoadContext;
+test("Weaverse gets the public locale while Shopify keeps the provider language", async () => {
+  // The two identities stay apart: the storefront client Weaverse holds sends
+  // `ZH_TW`, while the Translation Manager is asked for the market's public
+  // `zh-hk`. If both agreed, one of the two providers would get the wrong code.
+  const sent = await sentBy("/zh-hk", async () => undefined);
 
-    expect({
-      shopify: context.storefront.i18n.language,
-      weaverse: context.weaverse.storefront.i18n.language,
-      country: context.storefront.i18n.country,
-    }).toEqual({ shopify: "ZH_TW", weaverse: "ZH", country: "HK" });
-  } finally {
-    restoreCaches();
-  }
+  expect({
+    shopify: [...new Set(sent.shopify)],
+    translation: [...new Set(sent.translation)],
+  }).toEqual({ shopify: [], translation: ["zh-hk"] });
 });
 
 test("shared product helpers never send the public language", async () => {
@@ -402,14 +375,13 @@ test("shared product helpers never send the public language", async () => {
 /** The query document and locale variables a run actually sent to Shopify. */
 async function shopifyQueryContract(
   pathPrefix: string,
-  run: (context: AppLoadContext) => Promise<unknown>,
+  run: (context: AppContext) => Promise<unknown>,
 ): Promise<{
   declaresLocale: boolean;
   appliesInContext: boolean;
   language: string | null;
   country: string | null;
 }> {
-  const restoreCaches = installWorkerCaches();
   const realFetch = globalThis.fetch;
   let sent: { query?: string; variables?: Record<string, string> } | null =
     null;
@@ -426,16 +398,13 @@ async function shopifyQueryContract(
   }) as typeof globalThis.fetch;
 
   try {
-    const context = (await createHydrogenRouterContext(
+    const context = await createTestContext(
       new Request(`https://shop.test${pathPrefix}/`),
-      TEST_ENV,
-      TEST_EXECUTION_CONTEXT,
-    )) as unknown as AppLoadContext;
+    );
 
     await run(context).catch(() => undefined);
   } finally {
     globalThis.fetch = realFetch;
-    restoreCaches();
   }
 
   const query = sent?.query ?? "";

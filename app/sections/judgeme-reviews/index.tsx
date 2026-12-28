@@ -1,4 +1,4 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import { useEffect, useRef } from "react";
 import { useInView } from "react-intersection-observer";
 import { useLoaderData } from "react-router";
@@ -121,15 +121,15 @@ export default function JudgemeReviewSection(props: JudgemeReviewSectionProps) {
 export const schema = createSchema({
   type: "judgeme-reviews",
   title: "Judgeme reviews widget",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/judgeme-reviews.v2.webp?v=1797482863",
   childTypes: [
     "heading",
     "paragraph",
     "judgeme-reviews--summary",
     "judgeme-reviews--list",
   ],
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   settings: [
     {
       group: "General",

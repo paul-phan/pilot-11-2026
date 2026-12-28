@@ -1,16 +1,21 @@
-import { createSchema, type HydrogenComponentProps } from "@weaverse/hydrogen";
+import {
+  createSchema,
+  type WeaverseComponentProps,
+} from "@weaverse/hydrogen/react-router";
 import { useLoaderData } from "react-router";
 import {
   ProductMedia,
   type ProductMediaProps,
 } from "~/components/product-media";
+import { usePdpMediaOwnsImageExpand } from "~/components/product-media/image-expand";
+import { useSelectedVariant } from "~/components/product/product-form";
 import type { loader as productRouteLoader } from "~/routes/products/product";
 import { cn } from "~/utils/cn";
 
 interface ProductMediaComponentProps
   extends
     Omit<ProductMediaProps, "selectedVariant" | "media" | "product">,
-    HydrogenComponentProps {}
+    WeaverseComponentProps {}
 
 export default function ProductMediaComponent(
   props: ProductMediaComponentProps,
@@ -32,13 +37,9 @@ export default function ProductMediaComponent(
     ...rest
   } = props;
   const { product } = useLoaderData<typeof productRouteLoader>();
+  const ownsImageExpand = usePdpMediaOwnsImageExpand();
 
-  const selectedVariant = product?.selectedOrFirstAvailableVariant;
-
-  if (!product) {
-    return null;
-  }
-
+  const selectedVariant = useSelectedVariant(product);
   const media = product?.media?.nodes || [];
 
   return (
@@ -69,7 +70,7 @@ export default function ProductMediaComponent(
           initialMediaCount={initialMediaCount}
           showMoreText={showMoreText}
           showLessText={showLessText}
-          viewTransition
+          viewTransition={ownsImageExpand}
         />
         {children}
       </div>
@@ -82,9 +83,7 @@ export const schema = createSchema({
   title: "Product Media",
   limit: 1,
   childTypes: ["mp--badges"],
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   settings: [
     {
       group: "Product Media",

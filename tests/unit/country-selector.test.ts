@@ -26,29 +26,25 @@ test("builds its market list without a client fetch", async () => {
   expect(source).toContain("SUPPORTED_LOCALES");
 });
 
-test("switches market with a document navigation", async () => {
+test("switches market with a full page load", async () => {
   const form = await readFile(new URL("market-form.tsx", SELECTOR_DIR), "utf8");
-  const hook = await readFile(
-    new URL("use-country-selector.ts", SELECTOR_DIR),
-    "utf8",
-  );
 
-  // A client-side navigation keeps the cached Weaverse page instance for the
-  // previous market, so its sections keep rendering under the new locale.
-  expect(form).toContain("reloadDocument");
-  expect(form).toContain('name="cartFormInput"');
+  // Hydrogen keeps one locale per page load: `ShopifyScripts`, analytics and
+  // consent start once with the document's market. The native post moves the
+  // cart and redirects; the endpoint's behavior is asserted in
+  // `cart-market.test.ts`.
+  expect(form).not.toContain("onSubmit");
+  expect(form).not.toContain("navigate(");
+  expect(form).toMatch(/method="post"\s+action=\{CART_BUYER_IDENTITY_PATH\}/);
   expect(form).toContain('name="redirectTo"');
-  // Buyer identity must move in the same request that changes the URL,
-  // otherwise pricing and checkout stay on the old market.
-  expect(hook).toContain("BuyerIdentityUpdate");
+  expect(form).toContain('name="countryCode" value={locale.country}');
 });
 
-test("the submit control outlives the popover that holds it", async () => {
+test("the submit control is never a popover close", async () => {
   const form = await readFile(new URL("market-form.tsx", SELECTOR_DIR), "utf8");
 
   // `Popover.Close` unmounts this form synchronously during the click, so the
-  // browser discards the pending native submission and the market never
-  // changes. The document navigation closes the popover on its own.
+  // browser discards the submission and the market never changes.
   expect(form).not.toContain("react-popover");
   expect(form).toContain('type="submit"');
 });

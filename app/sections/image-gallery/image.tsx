@@ -1,8 +1,9 @@
 import {
   createSchema,
-  type HydrogenComponentProps,
+  IMAGES_PLACEHOLDERS,
+  type WeaverseComponentProps,
   type WeaverseImage,
-} from "@weaverse/hydrogen";
+} from "@weaverse/hydrogen/react-router";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import clsx from "clsx";
@@ -29,7 +30,7 @@ const variants = cva("h-(--image-height) rounded-md", {
 });
 
 interface ImageGalleryItemProps
-  extends VariantProps<typeof variants>, HydrogenComponentProps {
+  extends VariantProps<typeof variants>, WeaverseComponentProps {
   src: WeaverseImage;
 }
 
@@ -38,7 +39,7 @@ function ImageGalleryItem(props: ImageGalleryItemProps) {
   const data = typeof src === "object" ? src : { url: src, altText: src };
   return (
     <ScrollReveal
-      animation="slide-in"
+      animation="clip-up"
       {...rest}
       className={clsx(variants({ columnSpan, hideOnMobile }))}
     >
@@ -65,8 +66,7 @@ export const schema = createSchema({
           type: "image",
           name: "src",
           label: "Image",
-          defaultValue:
-            "https://cdn.shopify.com/s/files/1/0838/0052/3057/files/h2-placeholder-image.svg",
+          defaultValue: IMAGES_PLACEHOLDERS.image,
         },
         {
           type: "range",

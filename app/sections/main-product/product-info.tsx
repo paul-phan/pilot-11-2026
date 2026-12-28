@@ -1,6 +1,9 @@
-import { createSchema, type HydrogenComponentProps } from "@weaverse/hydrogen";
+import {
+  createSchema,
+  type WeaverseComponentProps,
+} from "@weaverse/hydrogen/react-router";
 
-interface ProductInfoProps extends HydrogenComponentProps {}
+interface ProductInfoProps extends WeaverseComponentProps {}
 
 export default function ProductInfo(props: ProductInfoProps) {
   const { children, ...rest } = props;
@@ -38,9 +41,7 @@ export const schema = createSchema({
     "mp--highlights",
     "mp--collapsible-details",
   ],
-  enabledOn: {
-    pages: ["PRODUCT"],
-  },
+  enabled: ({ page }) => page.type === "PRODUCT",
   presets: {
     children: [
       { type: "mp--vendor" },

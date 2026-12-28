@@ -1,6 +1,112 @@
 # Changelog
 
-## Unreleased
+## 2026.12.23
+
+- [breaking] Theme text is read only from translations. Badge, quick shop, footer and announcement bar text saved in the old theme settings no longer shows, and Pilot's default text appears instead, including the demo email, address and copyright. Publish your text in the Translation Manager before deploying: see [the upgrade guide](.guides/theme-upgrades/move-theme-text-to-translation-manager.md). The unused Hotspots `description` and Blogs `layout` props are removed (#298)
+- [breaking] The `OPTIONS_AS_*` lists moved from `app/components/product/product-option-values.tsx` to `app/utils/product.ts`. Forks that added option names need to move them (#302)
+- [feat] Every section has a preview image, so Studio's Add Section picker shows it right away (#306)
+- [feat] "Quick shop button text" in the theme settings is edited as a translation (#298)
+- [fix] Visitors opening the same page in different languages at the same moment no longer get another language's content, and translation edits stay in the Studio preview after selecting another variant. Upgrade `@weaverse/hydrogen` to 6.10.1 (#316)
+- [fix] The collection filter drawer follows the page's filter settings (expand filters, filter counts, swatches, "Display as button for" and max visible items) instead of always using the defaults. Stores that changed these settings will see their mobile drawer change to match the sidebar (#315)
+- [fix] Switching markets keeps the selected variant (#313)
+- [fix] Color swatches, size buttons, product card options and media grouping work on markets where option names are translated, and products without options no longer show a "Default Title" option there (#302, #313)
+- [fix] Options with swatches in Shopify, such as `Material`, show swatches on the product page instead of links. "Display as button for" matches whole filter names, so `Shoe Size` no longer matches `Size` (#313)
+- [fix] Color values without a swatch or a valid CSS color show their name instead of an empty circle (#302)
+- [fix] Menu links drop Shopify's language folder, so footer headings no longer link to pages like `/zh-cn/zh` (#313)
+- [fix] Redirects to translated handles replace only the handle, and structured data and blog share links keep the market prefix (#313)
+- [fix] The `collection_viewed` event sent to Google Tag Manager includes `collection_id`, which is the same in every market (#313)
+- [fix] The homepage uses the store's own description instead of demo text (#312)
+- [fix] `/agents.md`, `/llms.txt` and `/llms-full.txt` serve Shopify's file on Oxygen instead of the shorter built-in one (#301)
+- [fix] `favicon.ico` shows the Pilot icon (#310)
+- [fix] Accept Node.js 26 (`^22.22.0 || ^24.11.0 || ^26.0.0`) (#305)
+- [fix] `CLAUDE.md` is a regular file instead of a symlink, so creating a project on Windows works (#303)
+
+## 2026.12.8
+
+- [breaking] Upgrade React Router to 8.5.3. In forks, route `meta` functions and `matches` read `loaderData` instead of the removed `data`, the `v8_*` future flags are gone from `react-router.config.ts`, and Node.js 22 needs 22.22 or newer (`^22.22.0 || ^24.11.0`) (#284, #293)
+- [breaking] The Oxygen Worker is built with the Vite Environment API. Forks with a customized `vite.config.ts` need the SSR build input set to `./server.ts` under `environments.ssr`, and client-only build options such as `manualChunks` under `environments.client` (#276)
+- [breaking] `PUBLIC_GOOGLE_GTM_ID` only accepts Google Tag Manager container IDs (`GTM-…`). A GA4 ID (`G-…`) loaded before but sent no data; it is now ignored with a warning. Add GA4 as a Google tag inside the container (#286)
+- [feat] The Studio Page Outline lists the Header, Scrolling announcements, Footer and Newsletter Popup settings. Selecting one opens its settings and highlights the element, clicking the element in the preview selects its settings, and the newsletter popup opens in the preview while it is selected (#227)
+- [feat] `/agents.md`, `/llms.txt` and `/llms-full.txt` serve instructions for AI agents, from Shopify's generated file or the Storefront API (#287)
+- [feat] Product cards and quick shop send Shopify's `shopify:product:view` Standard Event. Product and collection pages use Hydrogen's `<ProductView>` and `<CollectionView>`, and `ProductCard` has a new `viewContext` prop (#289)
+- [fix] Pages send complete Open Graph and Twitter tags: `og:image` with its size and alt text, `og:type`, `og:site_name` and `twitter:image`. Pages without an image fall back to the shop's brand image (#287)
+- [fix] `robots.txt` no longer blocks policy pages (#287)
+- [fix] Redirects, canonical links and `og:url` no longer pick up React Router's `.data` suffix on client-side navigations. Loaders and actions read the page URL through `getRequestUrl` (`app/utils/request-url.ts`) instead of `request.url` (#283)
+- [fix] Product, collection and search views are published once per product, collection and search term, not on every variant, sort or filter change. The cart drawer publishes `cart_viewed` each time it opens (#286)
+- [fix] Switching markets is a full page load, as Hydrogen expects: the market selector moves the cart to the new market and returns to the same page there (#274)
+- [fix] Paragraphs whose rich text contains block elements render as a `<div>`, which fixes the hydration error on the home page (#274)
+- [fix] Upgrade `@shopify/hydrogen` to 2026.10.4, which reads category filters back from the URL, and remove Pilot's own workaround (`parseCategoryFilters`, `useActiveFilters`, `useToggleCategoryFilter`). Upgrade `@shopify/mini-oxygen` to 4.4.0 and pin the Oxygen compatibility date to `2026-10-01` in `vite.config.ts` (#274)
+- [fix] Upgrade `@weaverse/hydrogen` to 6.8.0. The manifest generator and `getThemeElementProps` are imported from it, so `@weaverse/schema` is no longer a direct dependency (#287, #294, #295)
+- [fix] Use Vite+ 1.8.0 for `npm run dev`, `npm run preview` and `npm start` (#272)
+- [fix] Override `cross-spawn` (7.1.2, critical) and `minimatch` (11.0.10, low) past their security advisories. Both are only used by development tooling (#280)
+
+## 2026.11.29
+
+- [fix] The Shop Pay button follows the theme border radius instead of its built-in 12px corners (#270)
+- [feat] Tabbed products tabs are uppercase and letter-spaced, with an underline that grows into the selected tab and a panel that slides in. A heading sits on the left of the tabs on wider screens; without one, the tabs are centered (#268)
+- [fix] The featured product hero button keeps its own width instead of stretching across the text column (#269)
+- [fix] Collection reveal uses the heading font on every row by default; alternating fonts is now opt-in (#268)
+- [feat] New "Collection reveal" section: collection names set very large, one per row. Hovering a row dims the others and shows that collection's image, which follows the pointer. Rows can alternate the heading and body fonts. On touch screens the images stay hidden and the rows are plain links (#267)
+- [feat] New "Collection bubbles" section: a row of round collection thumbnails with labels, centered when it fits and scrolling sideways when it doesn't (#267)
+- [feat] New "Featured product hero" section: a full-bleed image with a headline and, on top of it, the featured product's card (quick shop, price, swatches), on the left or right (#267)
+- [feat] New "Large wordmark" footer setting: shows the footer logo, or the shop name, across the full width at the bottom of the footer. The shop name is stretched to fit on one line whatever its length. Off by default (#266)
+- [fix] Customer Account API rate limits (HTTP 429) are handled in `customerAccount.graphql`: a query is retried once when `Retry-After` is 2 seconds or less; a longer wait, a second 429 or any mutation fails with "Too many requests, please try again in N seconds." instead of an unhandled error. Mutations are never retried (#265)
+- [fix] Testimonials without an author image no longer show a placeholder image: the author image input has no placeholder default, so a testimonial only shows an avatar when one is picked. The section preset still comes with images (#264)
+- [fix] The cart follows the customer session through Hydrogen's cart and customer account handlers: signing in attaches the customer to the cart, signing out (including `customerAccount.logout()` from loaders) detaches them or expires the cart cookie, and first carts are created with the customer attached. Under `vite dev` the plain cart handlers stay registered, because Hydrogen 2026.10.3's customer-account package has no development build (#253)
+- [fix] Google Tag Manager loads only after Shopify's Customer Privacy API allows analytics, and loads as soon as a visitor accepts the consent banner. In regions without a consent requirement it loads as before (#252)
+- [fix] `window.Shopify.actions.openCart()` opens Pilot's cart drawer; the Shop Pay button is disabled whenever add to cart is (unavailable variant or a cart change in flight); product and collection views also dispatch the standard `shopify:product:view` and `shopify:collection:view` DOM events (#251)
+- [fix] `robots.txt` follows Hydrogen 2026.10's guidance: blocks `/buy/`, `/api/` and `/__shopify`, disallows cart, account and search pages under every market prefix too (never `/*/cart`), drops the `/search/` exception and is served as `text/plain` with a one-day cache (#249)
+- [fix] Sync Hydrogen 2026.10.3's bundled agent skills into `.agents/skills/` and `.claude/skills/`, and rename `createShopifyRouteTemplates` to `defineShopifyRouteTemplates` (#250)
+- [fix] `/sitemap-weaverse.xml` answers `503` with `Retry-After` and `no-store` when Weaverse custom pages fail to load, so crawlers keep the last good sitemap instead of caching a partial one. Upgrade `@weaverse/hydrogen` to 6.6.0, whose `fetchCustomPages` rejects instead of returning a partial list (#248)
+- [fix] Scrollytelling steps line up their text: the paragraph spans the text column instead of a narrower box pushed to the left, the button keeps its own width instead of stretching across the column, and new steps start left-aligned with a larger heading (5xl on desktop) and paragraph. The preset button shows its label (#246)
+- [feat] New "Recently viewed" section: the products a shopper viewed before, most recent first, without the product on screen. Product pages remember up to 12 products in the browser's storage, and the new `/api/recently-viewed` route returns their cards in the shopper's market. The section hides itself on the storefront until there is a product to show (#246)
+- [feat] New "Complete the look" section for product pages: a row of the products that go with the current one, from Shopify's complementary recommendations (set per product in the Search & Discovery app). The product route streams them like related products; the section hides itself on the storefront when a product has none and shows a setup hint in Studio (#246)
+- [feat] New "Animated stats" section: numbers with an optional prefix, suffix and label that count up from zero the first time they scroll into view. Numbers are formatted for the shopper's market (`12.500` in `/de-de`) and keep the decimals entered; the server renders the final number, so it reads correctly without JavaScript and for visitors with reduced motion (#246)
+- [feat] New "Tabbed products" section: a heading, a row of tabs and the selected tab's product row. Each tab picks its products like Featured products (best sellers, a collection or a manual list). Tabs switch without JavaScript, with the arrow keys too, and the first tab shows until another is picked (#246)
+- [feat] The Promotion grid has a new "Bento" grid size: tiles of mixed sizes packed densely, 4 columns on desktop and 2 on tablets, with a slow image zoom on hover. Each promotion gets a "Tile size" setting (small, wide, tall or large) that the Bento grid uses; the 2x2, 3x3 and 4x4 grids are unchanged (#246)
+- [feat] New "Shoppable video" section: a row of vertical videos, each with a card linking to its product (title, price and image). Videos play muted while on screen and pause when scrolled away or tapped; visitors with reduced motion start them themselves. A short row is centered, a long one scrolls sideways (#246)
+- [feat] New "Horizontal lookbook" section: the section is pinned and vertical scroll moves a row of looks sideways, from an intro heading to the last look. Each look has an image, a shape (portrait, square, landscape or wide), a caption and an optional "Shop the look" link. Built on CSS scroll-driven animations; browsers without them and visitors with reduced motion get a row they swipe sideways (#246)
+- [feat] New "Text marquee" section: large statement text scrolling continuously, one phrase per line with a separator between them. Settings for text size, outlined text, colors, loop duration, direction and pause on hover; the loop stops for visitors with reduced motion (#246)
+- [feat] New "Scrollytelling" section: text steps scroll past a pinned image column, and the image of the step in the middle of the screen fades in while the other steps dim. The image sits on the left or right; on mobile each step stacks its image above its text (#246)
+- [feat] New "Motion style" theme setting: `Subtle` (default) keeps today's scroll reveal with a smoother easing curve; `Expressive` travels further and slower, and section images (image with text, gallery, promotion grid, columns, featured collections) wipe in from the bottom while settling from a slight zoom (#242)
+- [feat] Grid items and stacked text reveal one after another instead of all at once (#242)
+- [feat] New "Hide header on scroll down" header setting: the sticky header slides away while scrolling down and returns on scroll up. Off by default (#242)
+- [feat] New "Scroll zoom" section: an inset image grows to full width while the section is pinned, then its text fades in. Built on CSS scroll-driven animations; browsers without them and visitors with reduced motion see a static full-screen image (#242)
+- [feat] Pilot wordmark with a compass "O" (`public/brand/pilot-wordmark.svg`, plus a reversed version for dark or transparent headers) and a matching compass SVG favicon. The favicon link now points to `favicon.svg`, with `favicon.ico` as the fallback (#242)
+- [fix] Testimonials without an author image no longer render an empty image (#242)
+- [fix] Visitors who turn on reduced motion in their system settings no longer see scroll reveal animations (#242)
+- [breaking] `ScrollReveal` and `Section` mark their reveal state with `data-reveal` / `data-visible` attributes styled in `app/styles/app.css`, instead of Tailwind transform and opacity classes. Forks that restyled the reveal through those classes need to target the attributes (#242)
+
+## 2026.11.23
+
+- [fix] Upgrade `@weaverse/hydrogen` to 6.5.1. Pages with no Weaverse page assigned are detected with the SDK's `isFallback` flag instead of matching `"fallback"` in the page id: they answer 404 on the storefront and still render the placeholder in Studio (#237, #239)
+- [fix] The Oxygen deploy workflow installs the Node version from `package.json` `engines` instead of `lts/*`, which had moved to Node 26. Vite+ moves to 1.7.0 and the remaining dependencies to their latest compatible releases; React Router 8 and TypeScript 7 stay held (#236)
+- [fix] Override the vulnerable transitive dependencies `sharp`, `postcss-selector-parser`, `minimatch` and `body-parser` to patched releases, and bump `tailwind-merge` to 3.7.1. All are dev and build tooling; `npm audit` reports no vulnerabilities (#240)
+- [fix] Weaverse custom pages emit one `<title>`, description and Open Graph/Twitter tag each: the page's Studio SEO replaces the root's tags instead of being appended after them, so the Studio SEO title is no longer overridden by the shop name. The market canonical and `hreflang` alternates are unchanged (#233)
+- [fix] Section schemas use `enabled: ({ page }) => ...` instead of the deprecated `enabledOn.pages`, and `@weaverse/schema` is an explicit dev dependency of the manifest generator (#233)
+- [fix] `.env.example` documents `WEAVERSE_PUBLIC_API_BASE`, the variable the SDK reads, instead of `WEAVERSE_API_BASE` (#233)
+- [breaking] Remove the unregistered `ali-reviews` section, its CSP hosts (`cdn.alireviews.io`, `*.alicdn.com`), `ALI_REVIEWS_API_KEY` and the unused `useClosestWeaverseItem` hook. Forks that registered the section need to keep their own copy (#233)
+
+## 2026.11.13
+
+- [fix] Signing out returns the shopper to the home page of the market they were browsing (`/de-de` instead of `/`). Every sign-out, from the form or `customerAccount.logout()`, lands on `/account/signed-out`, which redirects to the market remembered in the session; the sign-out form no longer carries `return_to`. Register `<origin>/account/signed-out` as a Logout URI in the Customer Account API settings (#229)
+- [breaking] The Content Security Policy is built with Hydrogen's `createContentSecurityPolicy` and the SDK's Weaverse Studio directives. It stays report-only, no longer adds the `?weaverseHost=` query to `script-src`/`connect-src` or sets `frame-ancestors *`, and uses `'unsafe-inline'` without a nonce so Oxygen's full-page cache keeps storing documents. `PUBLIC_CHECKOUT_DOMAIN` is allowed as a media source for Shopify videos served from the store's own domain. Forks that import `app/utils/csp.ts` or `useNonce` need to update (#226)
+- [breaking] Markets are defined with Hydrogen 2026.10.3's `defineShopifyI18n`, keeping every market's URL prefix, and code reads `storefront.locale` instead of the deprecated `storefront.i18n`. Forks that use `I18nConfig` or `storefront.i18n` need to update (#226)
+- [fix] Opening a related product card on a product page no longer logs a duplicate `image-expand` view-transition name, and the image still expands into the next product page (follow-up to #205)
+- [fix] Upgrade `@shopify/hydrogen` to 2026.10.3 and `@weaverse/hydrogen` to 6.3.1, which stops Zod from logging a CSP `unsafe-eval` report (Weaverse/weaverse#595)
+- [fix] The account page keeps the space between its blocks on desktop, and "Add an Address" opens the address form instead of a 404. Sections only apply their `gap` spacing when a `gap` is set, so a `space-y-*` passed in `containerClassName` also holds on large screens (#223)
+
+## 2026.11.10
+
+- [fix] English markets abroad format prices like their country: `/en-de` now shows `1.234,50 €` (was `€1,234.50`), and `/en-fr`, `/en-it`, `/en-nl`, `/en-es` and `/en-vn` match their native market. Markets whose country already writes prices the English way (`/en-au`, `/en-jp`, `/en-in`, ...) are unchanged. A market sets this with the new optional `priceLocale` field (defaults to `hreflang`); collection filter labels use the same format. The collection price range filter shows the market's currency symbol instead of a hardcoded `$` (#219)
+- [fix] The header account icon no longer flickers or shifts the header while the login state loads: every state renders in the same 32px slot, and the icon stays visible until Shopify's account component has drawn its own button (#218)
+- [fix] Pressing Enter in the header predictive search opens the search page client-side, like "View all results", instead of reloading the whole page. The search page has a submit button with an Enter icon inside the search field (#217)
+- [breaking] Prices are formatted with each market's locale instead of `en-US` everywhere: `1.234,56 €` in `/de-de`, `1 234,56 €` in `/fr-fr`, `￥1,235` in `/ja-jp`. The default `en-US` market renders exactly as before, and compare-at prices use the same format as the price next to them. Forks that parse or restyle rendered price strings should check them in non-English markets (#208)
+- [breaking] Collection and all-products filters and sort run on Hydrogen 2026.10's collection store. URLs use Liquid-compatible params (`filter.p.*`, `filter.v.*`, `sort_by`); pre-2026.10 filter, sort and cursor URLs answer a 301 to the new params, so shared and indexed links keep working. Pagination stays on Pilot's local port on the store's `after`/`before` cursors. Forks that build filter URLs or import the removed `filter-utils.ts` / `utils/const.ts` helpers need to update (#216)
+- [fix] Markets whose Shopify language differs from their public locale (such as `/zh-hk`, `ZH_TW` in Shopify) get their Weaverse translations: Pilot passes the market to `WeaverseClient` as `locale` and drops the relabeled `weaverseStorefront()` client (#214)
+- [fix] Upgrade `@weaverse/hydrogen` to 6.1.1, which stops `fetchWithCache` from sharing one cache entry across different non-string request bodies (Weaverse/weaverse#576)
+
+## 2026.11.7
 
 - [fix] Product page quantity no longer carries over to the next product: a newly opened product starts at 1, and the quantity selector, main and sticky Add to cart buttons and Shop Pay always use the same quantity. Choosing another variant of the same product keeps the selected quantity, and the buttons use the correct quantity even when the quantity selector section is removed (#202)
 - [fix] When Weaverse content cannot be loaded, storefront pages answer `503 Service Unavailable` with `Cache-Control: no-store` and show "This page is temporarily unavailable." with a Reload page link, instead of a 404 "We've lost this page". Genuinely missing pages still answer 404; a refused or misconfigured Weaverse request answers a generic 500 without internal details. Requires the `@weaverse/hydrogen` release that adds `throwPageLoadFailures` (Weaverse/weaverse#501)

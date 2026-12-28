@@ -1,15 +1,18 @@
-import { Analytics, getPaginationVariables } from "@shopify/hydrogen";
+import { gql, type StorefrontApi } from "@shopify/hydrogen";
 import { useEffect, useState } from "react";
 import type { LoaderFunctionArgs, MetaArgs } from "react-router";
 import { data, Form, useLoaderData } from "react-router";
-import type { SearchPageQuery } from "storefront-api.generated";
 import { seoPayload } from "~/.server/seo";
 import { BreadCrumb } from "~/components/breadcrumb";
 import { Icon } from "~/components/icon";
+import { SearchView } from "~/components/root/analytics-views";
 import { Section } from "~/components/section";
 import { PRODUCT_CARD_FRAGMENT } from "~/graphql/fragments";
+import { CACHE_DEFAULT } from "~/utils/cache";
 import { getFeaturedProducts } from "~/utils/featured-products";
+import { getPaginationVariables } from "~/utils/pagination";
 import { seoMetaFromMatches } from "~/utils/seo";
+import { unwrapStorefront } from "~/utils/storefront";
 import { ArticlesGrid } from "./articles-grid";
 import { CollectionsGrid } from "./collections-grid";
 import { NoResults } from "./no-results";
@@ -19,12 +22,13 @@ import { ProductsTab } from "./products-tab";
 import { SearchTabs } from "./search-tabs";
 import { TabNoResults } from "./tab-no-results";
 import type { SearchCounts, SearchType } from "./types";
+import { getRequestUrl } from "~/utils/request-url";
 
 export async function loader({
   request,
   context: { storefront },
 }: LoaderFunctionArgs) {
-  const { searchParams } = new URL(request.url);
+  const { searchParams } = getRequestUrl(request);
   const searchTerm = searchParams.get("q") || "";
 
   let products: SearchPageQuery["products"] = {
@@ -36,16 +40,14 @@ export async function loader({
   let collections: SearchPageQuery["collections"] = { nodes: [] };
 
   if (searchTerm) {
-    const searchData = await storefront.query<SearchPageQuery>(
-      SEARCH_PAGE_QUERY,
-      {
+    const searchData = unwrapStorefront(
+      await storefront.graphql(SEARCH_PAGE_QUERY, {
         variables: {
           searchTerm: `title:*${searchTerm}*`,
           ...getPaginationVariables(request, { pageBy: 16 }),
-          country: storefront.i18n.country,
-          language: storefront.i18n.language,
         },
-      },
+        cache: CACHE_DEFAULT,
+      }),
     );
 
     products = searchData.products;
@@ -76,7 +78,7 @@ export async function loader({
 
   return data({
     seo: seoPayload.collection({
-      url: request.url,
+      url: getRequestUrl(request).href,
       collection: {
         id: "search",
         title: "Search",
@@ -170,7 +172,7 @@ export default function Search() {
           className="h-5 w-5 shrink-0 text-gray-500"
         />
         <input
-          className="h-full w-full border-none py-4 focus:ring-0 focus:outline-hidden focus-visible:outline-hidden"
+          className="h-full w-full min-w-0 border-none py-4 focus:ring-0 focus:outline-hidden focus-visible:outline-hidden"
           value={searchKey}
           onChange={(e) => setSearchKey(e.target.value)}
           name="q"
@@ -183,6 +185,13 @@ export default function Search() {
           onClick={() => setSearchKey("")}
         >
           <Icon name="x" className="h-5 w-5" />
+        </button>
+        <button
+          type="submit"
+          aria-label="Search"
+          className="shrink-0 rounded-full p-1.5 text-gray-700 hover:bg-gray-100 focus-visible:bg-gray-100"
+        >
+          <Icon name="arrow-elbow-down-left" className="h-5 w-5" />
         </button>
       </Form>
       <PopularKeywords />
@@ -200,14 +209,13 @@ export default function Search() {
         <NoResults searchTerm={searchTerm} recommendations={recommendations} />
       )}
 
-      <Analytics.SearchView
-        data={{ searchTerm: searchTerm || "", searchResults: products }}
-      />
+      <SearchView searchTerm={searchTerm || ""} searchResults={products} />
     </Section>
   );
 }
 
-const SEARCH_PAGE_QUERY = `#graphql
+const SEARCH_PAGE_QUERY = gql(
+  `
   query searchPage(
     $country: CountryCode
     $endCursor: String
@@ -280,5 +288,8 @@ const SEARCH_PAGE_QUERY = `#graphql
       }
     }
   }
-  ${PRODUCT_CARD_FRAGMENT}
-` as const;
+`,
+  [PRODUCT_CARD_FRAGMENT],
+);
+
+export type SearchPageQuery = StorefrontApi.ResultOf<typeof SEARCH_PAGE_QUERY>;

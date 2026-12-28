@@ -1,4 +1,4 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import { backgroundInputs } from "~/components/background-image";
 import type { SectionProps } from "~/components/section";
 import { layoutInputs, Section } from "~/components/section";
@@ -23,6 +23,8 @@ export default ImageWithText;
 export const schema = createSchema({
   type: "image-with-text",
   title: "Image with text",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/image-with-text.v2.webp?v=1797482863",
   settings: [
     {
       group: "Layout",

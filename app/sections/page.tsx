@@ -1,8 +1,8 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import { useLoaderData } from "react-router";
-import type { PageDetailsQuery } from "storefront-api.generated";
 import { Link } from "~/components/link";
 import { layoutInputs, Section, type SectionProps } from "~/components/section";
+import type { PageDetailsQuery } from "~/routes/pages/regular-page";
 
 interface PageProps extends SectionProps {}
 
@@ -39,10 +39,10 @@ export default function Page(props: PageProps) {
 export const schema = createSchema({
   type: "page",
   title: "Page",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/page.v2.webp?v=1797482863",
   limit: 1,
-  enabledOn: {
-    pages: ["PAGE"],
-  },
+  enabled: ({ page }) => page.type === "PAGE",
   settings: [
     {
       group: "Layout",

@@ -1,6 +1,6 @@
-import { createSchema } from "@weaverse/hydrogen";
+import { createSchema } from "@weaverse/hydrogen/react-router";
 import { useLoaderData } from "react-router";
-import type { AllProductsQuery } from "storefront-api.generated";
+import type { AllProductsQuery } from "~/routes/products/list";
 import { layoutInputs, Section, type SectionProps } from "~/components/section";
 
 interface AllProductsProps extends SectionProps {}
@@ -22,10 +22,10 @@ export default function AllProducts(props: AllProductsProps) {
 export const schema = createSchema({
   type: "all-products",
   title: "All products",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/all-products.v2.webp?v=1797482863",
   limit: 1,
-  enabledOn: {
-    pages: ["ALL_PRODUCTS"],
-  },
+  enabled: ({ page }) => page.type === "ALL_PRODUCTS",
   childTypes: ["heading", "paragraph", "ap--toolbar", "ap--product-grid"],
   settings: [
     {

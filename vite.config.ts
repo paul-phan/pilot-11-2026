@@ -1,5 +1,5 @@
 import { reactRouter } from "@react-router/dev/vite";
-import { hydrogen } from "@shopify/hydrogen/vite";
+import { localHttps } from "@shopify/hydrogen/vite";
 import { oxygen } from "@shopify/mini-oxygen/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,12 @@ function ssrStubClientOnlyModules(): Plugin {
     },
   };
 }
-export default defineConfig(({ isSsrBuild }) => ({
+// Oxygen's Workers compatibility date, written to `dist/server/oxygen.json`
+// for deployments. MiniOxygen otherwise uses its bundled runtime's date, which
+// can be older than Hydrogen 2026.10's and would move production back.
+const OXYGEN_COMPATIBILITY_DATE = "2026-10-01";
+
+export default defineConfig(() => ({
   fmt: {
     ignorePatterns: [
       ".weaverse/**",
@@ -89,8 +94,13 @@ export default defineConfig(({ isSsrBuild }) => ({
     },
   },
   plugins: [
-    hydrogen(),
-    oxygen(),
+    // Customer Account OAuth needs an HTTPS origin; `npm run dev:https`
+    // serves https://local.tryhydrogen.dev with local certificates.
+    localHttps({
+      enabled: process.env.npm_lifecycle_event === "dev:https",
+      port: 3456,
+    }),
+    ...oxygen({ compatibilityDate: OXYGEN_COMPATIBILITY_DATE }),
     reactRouter(),
     tailwindcss(),
     ssrStubClientOnlyModules(),
@@ -100,22 +110,38 @@ export default defineConfig(({ isSsrBuild }) => ({
   },
   build: {
     assetsInlineLimit: 0,
-    ...(!isSsrBuild && {
-      rollupOptions: {
-        output: {
-          manualChunks(id: string) {
-            // Do NOT force react-player into a manual chunk: it is
-            // lazy()-imported only by the hero-video section. Co-locating it
-            // with an eager dep (swiper, used by the homepage slideshow) drags
-            // its media stack (hls/mux/vimeo) onto every page and defeats the
-            // lazy boundary. Let Rollup split it with its dynamic import.
-            if (id.includes("swiper")) return "vendor-media";
-            if (id.includes("react-share")) return "vendor-social";
-            if (id.includes("@radix-ui")) return "vendor-radix";
+  },
+  // React Router 8 always builds with the Vite Environment API, which resolves
+  // this config once for both builds, so `isSsrBuild` can't tell them apart:
+  // per-build options live under each environment.
+  environments: {
+    ssr: {
+      build: {
+        // The Oxygen Worker entry. MiniOxygen's `build.ssr` default doesn't
+        // apply under the Environment API, and React Router would otherwise
+        // bundle its bare server build, which workerd refuses to start.
+        rollupOptions: { input: "./server.ts" },
+      },
+    },
+    client: {
+      build: {
+        rollupOptions: {
+          output: {
+            // Client only: the Worker build inlines everything into one file.
+            manualChunks(id: string) {
+              // Do NOT force react-player into a manual chunk: it is
+              // lazy()-imported only by the hero-video section. Co-locating it
+              // with an eager dep (swiper, used by the homepage slideshow) drags
+              // its media stack (hls/mux/vimeo) onto every page and defeats the
+              // lazy boundary. Let Rollup split it with its dynamic import.
+              if (id.includes("swiper")) return "vendor-media";
+              if (id.includes("react-share")) return "vendor-social";
+              if (id.includes("@radix-ui")) return "vendor-radix";
+            },
           },
         },
       },
-    }),
+    },
   },
   server: {
     hmr: process.env.HMR !== "false",
@@ -130,7 +156,19 @@ export default defineConfig(({ isSsrBuild }) => ({
   },
   ssr: {
     optimizeDeps: {
-      include: ["@radix-ui/react-primitive", "classnames", "react-share"],
+      // React and React Router must be pre-bundled for the workerd SSR
+      // runtime, or dev fails with module-interop errors.
+      include: [
+        "react",
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
+        "react-dom",
+        "react-dom/server",
+        "react-router",
+        "@radix-ui/react-primitive",
+        "classnames",
+        "react-share",
+      ],
     },
   },
 }));

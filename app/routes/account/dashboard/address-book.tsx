@@ -1,15 +1,17 @@
-import type { CustomerAddress } from "@shopify/hydrogen/customer-account-api-types";
-import type { CustomerDetailsFragment } from "customer-account-api.generated";
 import { Form } from "react-router";
 import { Button } from "~/components/button";
 import { Link } from "~/components/link";
+import type {
+  AddressPartialFragment,
+  CustomerDetailsFragment,
+} from "~/routes/account/layout";
 
 export function AddressBook({
   customer,
   addresses,
 }: {
   customer: CustomerDetailsFragment;
-  addresses: CustomerAddress[];
+  addresses: AddressPartialFragment[];
 }) {
   return (
     <div className="space-y-4">
@@ -19,7 +21,7 @@ export function AddressBook({
           <div>You haven&apos;t saved any addresses yet.</div>
         )}
         <div className="">
-          <Link to="address/add" className="mb-5" variant="outline">
+          <Link to="/account/address/add" className="mb-5" variant="outline">
             Add an Address
           </Link>
         </div>
@@ -44,7 +46,7 @@ function Address({
   address,
   defaultAddress,
 }: {
-  address: CustomerAddress;
+  address: AddressPartialFragment;
   defaultAddress?: boolean;
 }) {
   return (

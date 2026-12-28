@@ -116,3 +116,276 @@ html:has(inbox-online-store-chat[is-open="true"]) .shopify-inbox-launcher {
     }
   }
 }
+
+/* Scrollytelling: on desktop every step image shares one sticky cell beside
+ * the text steps; the image of the active step (`data-active`, set while the
+ * step crosses the middle of the screen) fades in. */
+@layer components {
+  @media (width >= 48rem) {
+    .scrollytelling-media {
+      position: sticky;
+      top: var(--height-nav, 0px);
+      grid-row: 1 / span var(--steps, 1);
+      align-self: start;
+      height: calc(100svh - var(--height-nav, 0px));
+      padding-block: 1.5rem;
+      opacity: 0;
+      transform: scale(1.04);
+      transition:
+        opacity 700ms var(--reveal-ease, ease-out),
+        transform 1200ms var(--reveal-ease, ease-out);
+    }
+    .scrollytelling-media:has(+ [data-active]),
+    .scrollytelling:not(:has([data-active])) > .scrollytelling-media:first-child {
+      opacity: 1;
+      transform: none;
+    }
+    .scrollytelling [data-step] {
+      opacity: 0.3;
+      transition: opacity 500ms ease-out;
+    }
+    .scrollytelling [data-step][data-active],
+    .scrollytelling:not(:has([data-active])) > [data-step]:nth-child(2) {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .scrollytelling-media,
+    .scrollytelling [data-step] {
+      transition: none;
+    }
+  }
+}
+
+/* Horizontal lookbook: the section is pinned and vertical scroll moves its
+ * track sideways, from the first look to the last (`-100% + 100vw` is the
+ * track's overflow). Without scroll-driven animations it is a sideways
+ * scrolling row. */
+@layer components {
+  .lookbook {
+    view-timeline-name: --lookbook;
+    /* Ignore the root's `scroll-padding-top`, which would start the
+     * timeline before the section is pinned. */
+    view-timeline-inset: 0px;
+  }
+  .lookbook-frame {
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-block: 3rem;
+  }
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .lookbook {
+        height: calc(100svh + var(--lookbook-items, 4) * 40svh);
+      }
+      .lookbook-frame {
+        position: sticky;
+        top: 0;
+        display: flex;
+        align-items: center;
+        height: 100svh;
+        overflow: hidden;
+        scroll-snap-type: none;
+        padding-block: 0;
+      }
+      .lookbook-track {
+        animation: lookbook-track linear both;
+        animation-timeline: --lookbook;
+        animation-range: contain 0% contain 100%;
+      }
+    }
+  }
+  @keyframes lookbook-track {
+    to {
+      transform: translateX(calc(-100% + 100vw));
+    }
+  }
+}
+
+/* Tabbed products: a tab is a hidden radio, its label and its panel. Panels
+ * sit after every label (`order`) and only the checked tab's panel shows;
+ * with none checked yet, the first tab does. */
+@layer components {
+  .tabbed-products > label {
+    position: relative;
+    color: var(--color-body-subtle);
+  }
+  /* The active tab's underline grows in from the left; the one it replaces
+   * shrinks away to the right. */
+  .tabbed-products > label::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 1px;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform 400ms var(--reveal-ease, ease-out);
+  }
+  .tabbed-products > .tab-panel {
+    display: none;
+    order: 1;
+    /* Let the product row scroll instead of widening the panel. */
+    min-width: 0;
+  }
+  .tabbed-products > input:checked + label + .tab-panel,
+  .tabbed-products:not(:has(> input:checked))
+    > input:first-of-type
+    + label
+    + .tab-panel {
+    display: block;
+    animation: tab-panel-in 500ms var(--reveal-ease, ease-out);
+  }
+  .tabbed-products > input:checked + label,
+  .tabbed-products:not(:has(> input:checked)) > input:first-of-type + label {
+    color: var(--color-body);
+  }
+  .tabbed-products > input:checked + label::after,
+  .tabbed-products:not(:has(> input:checked))
+    > input:first-of-type
+    + label::after {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  @keyframes tab-panel-in {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tabbed-products > .tab-panel,
+    .tabbed-products > label::after {
+      animation: none;
+      transition: none;
+    }
+  }
+}
+
+/* Scroll reveal: `ScrollReveal` and `Section` set `data-reveal` while an
+ * element waits to enter the viewport, and `data-visible` once it has.
+ * Timing comes from `--reveal-*` on :root (theme setting `motionStyle`). */
+@layer components {
+  [data-reveal] {
+    transition-property: opacity, transform, clip-path;
+    transition-duration: var(--reveal-duration, 600ms);
+    transition-timing-function: var(--reveal-ease, ease-out);
+    transition-delay: var(--reveal-delay, 0ms);
+  }
+  [data-reveal]:not([data-visible]) {
+    opacity: 0;
+  }
+  [data-reveal="fade-up"]:not([data-visible]) {
+    transform: translateY(var(--reveal-distance, 20px));
+  }
+  [data-reveal="slide-in"]:not([data-visible]) {
+    transform: translateX(var(--reveal-distance, 20px));
+  }
+  [data-reveal="zoom-in"]:not([data-visible]) {
+    transform: translateY(var(--reveal-distance, 20px)) scale(0.8);
+  }
+  [data-reveal="clip-up"] {
+    clip-path: inset(0 0 0 0);
+  }
+  [data-reveal="clip-up"]:not([data-visible]) {
+    opacity: 1;
+    clip-path: inset(100% 0 0 0);
+  }
+  /* Images settle from a slight zoom while the wipe runs. */
+  [data-reveal="clip-up"] img {
+    transition: transform var(--reveal-duration, 600ms)
+      var(--reveal-ease, ease-out) var(--reveal-delay, 0ms);
+  }
+  [data-reveal="clip-up"]:not([data-visible]) img {
+    transform: scale(1.12);
+  }
+
+  /* Siblings reveal one after another; ponytail: capped at the 6th item,
+   * later items share its delay. */
+  [data-reveal]:nth-child(2) {
+    --reveal-delay: 80ms;
+  }
+  [data-reveal]:nth-child(3) {
+    --reveal-delay: 160ms;
+  }
+  [data-reveal]:nth-child(4) {
+    --reveal-delay: 240ms;
+  }
+  [data-reveal]:nth-child(5) {
+    --reveal-delay: 320ms;
+  }
+  [data-reveal]:nth-child(n + 6) {
+    --reveal-delay: 400ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-reveal],
+    [data-reveal]:not([data-visible]),
+    [data-reveal="clip-up"] img {
+      transition: none;
+      opacity: 1;
+      transform: none;
+      clip-path: none;
+    }
+  }
+}
+
+/* Scroll zoom section: the section is taller than the screen, its media is
+ * pinned, and the inset image grows to full-bleed while it is pinned. */
+@layer components {
+  .scroll-zoom {
+    view-timeline-name: --scroll-zoom;
+    /* Ignore the root's `scroll-padding-top`, which would start the
+     * timeline before the section is pinned. */
+    view-timeline-inset: 0px;
+  }
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .scroll-zoom {
+        height: 220svh;
+      }
+      .scroll-zoom-media {
+        animation: scroll-zoom-media linear both;
+        animation-timeline: --scroll-zoom;
+        animation-range: contain 0% contain 55%;
+      }
+      .scroll-zoom-media img {
+        animation: scroll-zoom-image linear both;
+        animation-timeline: --scroll-zoom;
+        animation-range: contain 0% contain 55%;
+      }
+      .scroll-zoom-content {
+        animation: scroll-zoom-content linear both;
+        animation-timeline: --scroll-zoom;
+        animation-range: contain 45% contain 75%;
+      }
+    }
+  }
+  @keyframes scroll-zoom-media {
+    from {
+      clip-path: inset(var(--scroll-zoom-inset) round var(--radius, 0px));
+    }
+    to {
+      clip-path: inset(0 round 0px);
+    }
+  }
+  @keyframes scroll-zoom-image {
+    from {
+      transform: scale(1.2);
+    }
+    to {
+      transform: scale(1);
+    }
+  }
+  @keyframes scroll-zoom-content {
+    from {
+      opacity: 0;
+      transform: translateY(40px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}

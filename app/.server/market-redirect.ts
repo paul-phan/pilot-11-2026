@@ -3,71 +3,76 @@ import {
   localizePath,
   resolveLocaleFromRequest,
 } from "~/utils/locale";
+import { parseSingleFetchPathname } from "~/utils/request-url";
 
-/** Looks a redirect up in Shopify and returns its response. */
-type LookupRedirect = (request: Request) => Promise<Response>;
+/** Looks a redirect up in Shopify; `null` when none matches. */
+type LookupRedirect = (request: Request) => Promise<Response | null>;
 
 /**
  * Resolves a Shopify URL redirect for a request that the app answered with 404,
  * keeping the shopper in the market they were already shopping.
  *
- * Shopify stores URL redirects on market-neutral paths and `storefrontRedirect`
- * matches the request path verbatim, so a localized URL never matches:
- * `/collections/all` redirects on the default market while
- * `/de-de/collections/all` 404s. The lookup is therefore delocalized and the
- * target relocalized.
+ * - **Markets.** Shopify stores URL redirects on market-neutral paths and
+ *   `handleShopifyRedirects` matches the request path verbatim, so a localized
+ *   URL never matches: `/collections/all` redirects on the default market
+ *   while `/de-de/collections/all` 404s. The lookup is therefore delocalized
+ *   and the target relocalized.
+ * - **Client-side navigations.** Hydrogen 2026.10 only matches document paths,
+ *   while a `<Link>` to a redirected URL fetches `/old-path.data`. The lookup
+ *   uses the document path, and a matched redirect is answered the way
+ *   classic Hydrogen's `storefrontRedirect` did: `204` with
+ *   `X-Remix-Redirect`, which React Router follows client-side.
  *
  * `lookup` is injected so this decision can be exercised without Shopify: it is
- * `storefrontRedirect` bound to the request context in `server.ts`.
+ * `handleShopifyRedirects` bound to the storefront client in `server.ts`.
+ * Resolves `null` when the 404 should stand.
  */
 export async function marketAwareRedirect(
   request: Request,
-  notFound: Response,
   lookup: LookupRedirect,
-): Promise<Response> {
+): Promise<Response | null> {
   const locale = resolveLocaleFromRequest(request);
+  // The raw URL: whether it carries `.data` decides how the redirect is sent.
   const url = new URL(request.url);
-  const neutralPath = delocalizePath(url.pathname);
+  const { pathname, isSoftNavigation } = parseSingleFetchPathname(url.pathname);
+  const neutralPath = delocalizePath(pathname);
 
-  // The default market's paths are already neutral, so the plain lookup is
-  // both correct and one fewer `Request` allocation.
-  if (neutralPath === url.pathname) {
-    return lookup(request);
-  }
-
-  url.pathname = neutralPath;
-  const redirected = await lookup(new Request(url, request));
-
-  // A single-fetch navigation is answered with 204 + `X-Remix-Redirect` and no
-  // `Location`, so both carriers must be read: handling only `Location` drops
-  // every client-side redirect back to a 404.
-  const header = redirected.headers.get("Location")
-    ? "Location"
-    : "X-Remix-Redirect";
-  const location = redirected.headers.get(header);
-
-  if (!location || redirected.status === 404) {
-    return notFound;
+  // The default market's document paths are already neutral, so the plain
+  // lookup is both correct and one fewer `Request` allocation.
+  const lookupUrl = new URL(url);
+  lookupUrl.pathname = neutralPath;
+  const redirected = await lookup(
+    lookupUrl.pathname === url.pathname
+      ? request
+      : new Request(lookupUrl, request),
+  );
+  const location = redirected?.headers.get("Location");
+  if (!redirected || !location) {
+    return null;
   }
 
   const target = new URL(location, url);
-
   // An off-origin target is Shopify's own (checkout, admin); relocalizing it
   // would rewrite someone else's URL.
-  if (target.origin !== url.origin) {
-    return redirected;
-  }
+  const destination =
+    target.origin === url.origin
+      ? localizePath(target.pathname, locale) + target.search + target.hash
+      : target.toString();
 
-  const localized = localizePath(target.pathname, locale) + target.search;
   // `Headers` overwrites on `set`; spreading into an object literal would
   // append a second value and produce a comma-joined header.
   const headers = new Headers(redirected.headers);
+  if (isSoftNavigation) {
+    headers.delete("Location");
+    headers.set("X-Remix-Redirect", destination);
+    headers.set("X-Remix-Status", String(redirected.status));
+    return new Response(null, { status: 204, headers });
+  }
   headers.set(
-    header,
-    // `X-Remix-Redirect` carries an app-relative path; `Location` is absolute,
-    // matching what Hydrogen emitted.
-    header === "Location" ? new URL(localized, url).toString() : localized,
+    "Location",
+    target.origin === url.origin
+      ? new URL(destination, url).toString()
+      : destination,
   );
-
   return new Response(null, { status: redirected.status, headers });
 }

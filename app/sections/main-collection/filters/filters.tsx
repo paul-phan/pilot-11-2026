@@ -1,15 +1,22 @@
 import * as Accordion from "@radix-ui/react-accordion";
+import { isFilterInputActive } from "@shopify/hydrogen";
+import { useCollection } from "@shopify/hydrogen/react";
 import type { Filter } from "@shopify/hydrogen/storefront-api-types";
 import clsx from "clsx";
 import { useState } from "react";
 import { useLoaderData } from "react-router";
-import type { CollectionQuery } from "storefront-api.generated";
+import type { CollectionQuery } from "~/routes/collections/collection-query";
 import { Button } from "~/components/button";
 import { Icon } from "~/components/icon";
-import { OPTIONS_AS_SWATCH } from "~/components/product/product-option-values";
 import { ScrollArea } from "~/components/scroll-area";
 import type { AppliedFilter } from "~/types/others";
 import { cn } from "~/utils/cn";
+import {
+  getFilterNames,
+  isOptionIn,
+  isOptionInSetting,
+  OPTIONS_AS_SWATCH,
+} from "~/utils/product";
 import { FilterItem } from "./filter-item";
 import { PriceRangeFilter } from "./price-range-filter";
 
@@ -36,9 +43,9 @@ export function Filters({
       appliedFilters: AppliedFilter[];
     }
   >();
-  const appliedFiltersKeys = appliedFilters
-    .map((filter) => filter.label)
-    .join("-");
+  const appliedFiltersKeys = JSON.stringify(
+    appliedFilters.map(({ filter }) => filter),
+  );
   const filters = collection.products.filters as Filter[];
 
   return (
@@ -52,9 +59,13 @@ export function Filters({
         defaultValue={expandFilters ? filters.map((filter) => filter.id) : []}
       >
         {filters.map((filter: Filter) => {
+          const names = getFilterNames(filter);
           const asSwatch =
-            enableSwatches && OPTIONS_AS_SWATCH.includes(filter.label);
-          const asButton = displayAsButtonFor.includes(filter.label);
+            enableSwatches &&
+            names.some((name) => isOptionIn(OPTIONS_AS_SWATCH, name));
+          const asButton = names.some((name) =>
+            isOptionInSetting(displayAsButtonFor, name),
+          );
 
           return (
             <Accordion.Item
@@ -96,7 +107,6 @@ export function Filters({
                       displayAs={
                         asSwatch ? "swatch" : asButton ? "button" : "list-item"
                       }
-                      appliedFilters={appliedFilters as AppliedFilter[]}
                       showFiltersCount={showFiltersCount}
                       limit={filterItemsLimit || 10}
                     />
@@ -114,17 +124,16 @@ export function Filters({
 function FilterValues({
   options,
   displayAs,
-  appliedFilters,
   showFiltersCount,
   limit,
 }: {
   options: Filter["values"];
   displayAs: "swatch" | "button" | "list-item";
-  appliedFilters: AppliedFilter[];
   showFiltersCount: boolean;
   limit: number;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const activeFilters = useCollection((state) => state.filters);
   const hasMore = options.length > limit;
 
   // Always show applied/checked items even if beyond the limit
@@ -135,18 +144,16 @@ function FilterValues({
           return true;
         }
         // Keep applied filters visible even beyond limit
-        return appliedFilters.some(
-          (flt) => JSON.stringify(flt.filter) === option.input,
-        );
+        return isFilterInputActive(activeFilters, option.input as string);
       });
 
   return (
     <>
       {visibleOptions.map((option) => (
         <FilterItem
-          key={option.id}
+          // Not the ID: Shopify can give two translated values the same one.
+          key={option.input as string}
           displayAs={displayAs}
-          appliedFilters={appliedFilters}
           option={option}
           showFiltersCount={showFiltersCount}
         />

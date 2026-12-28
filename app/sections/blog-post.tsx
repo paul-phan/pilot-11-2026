@@ -1,15 +1,15 @@
-import { createSchema, isBrowser } from "@weaverse/hydrogen";
-import { useLoaderData, useRouteLoaderData } from "react-router";
+import { createSchema, isBrowser } from "@weaverse/hydrogen/react-router";
+import { useLoaderData, useLocation, useRouteLoaderData } from "react-router";
 import {
   FacebookShareButton,
   PinterestShareButton,
   XShareButton,
 } from "react-share";
-import type { ArticleQuery } from "storefront-api.generated";
 import { Icon } from "~/components/icon";
 import { Image } from "~/components/image";
 import { layoutInputs, Section, type SectionProps } from "~/components/section";
 import type { RootLoader } from "~/root";
+import type { ArticleQuery } from "~/routes/blogs/article";
 
 interface BlogPostProps extends SectionProps {
   showTags: boolean;
@@ -19,12 +19,12 @@ interface BlogPostProps extends SectionProps {
 export default function BlogPost(props: BlogPostProps) {
   const { showTags, showShareButtons, ...rest } = props;
   const { layout } = useRouteLoaderData<RootLoader>("root");
-  const { article, blog, formattedDate } = useLoaderData<{
+  const { pathname } = useLocation();
+  const { article, formattedDate } = useLoaderData<{
     article: ArticleQuery["blog"]["articleByHandle"];
-    blog: ArticleQuery["blog"];
     formattedDate: string;
   }>();
-  const { title, handle, image, contentHtml, author, tags } = article;
+  const { title, image, contentHtml, author, tags } = article;
   if (article) {
     let domain = layout.shop.primaryDomain.url;
     if (isBrowser) {
@@ -33,8 +33,7 @@ export default function BlogPost(props: BlogPostProps) {
         domain = origin;
       }
     }
-    const { handle: blogHandle } = blog;
-    const articleUrl = `${domain}/blogs/${blogHandle}/${handle}`;
+    const articleUrl = `${domain}${pathname}`;
     return (
       <Section {...rest}>
         {image && (
@@ -93,10 +92,10 @@ export default function BlogPost(props: BlogPostProps) {
 export const schema = createSchema({
   type: "blog-post",
   title: "Blog post",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/blog-post.v2.webp?v=1797482863",
   limit: 1,
-  enabledOn: {
-    pages: ["ARTICLE"],
-  },
+  enabled: ({ page }) => page.type === "ARTICLE",
   settings: [
     {
       group: "Layout",

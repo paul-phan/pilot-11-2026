@@ -1,4 +1,4 @@
-import type { InspectorGroup } from "@weaverse/hydrogen";
+import type { InspectorGroup } from "@weaverse/hydrogen/react-router";
 
 export const generalSettings = {
   group: "General",
@@ -90,6 +90,21 @@ export const generalSettings = {
       label: "Reveal elements on scroll",
       name: "revealElementsOnScroll",
       defaultValue: true,
+    },
+    {
+      type: "select",
+      label: "Motion style",
+      name: "motionStyle",
+      configs: {
+        options: [
+          { value: "subtle", label: "Subtle" },
+          { value: "expressive", label: "Expressive" },
+        ],
+      },
+      defaultValue: "subtle",
+      helpText:
+        "Expressive reveals travel further and slower, and images wipe in from the bottom. Visitors who turn on reduced motion see no reveal animations.",
+      condition: (theme) => theme.revealElementsOnScroll === true,
     },
     {
       type: "heading",

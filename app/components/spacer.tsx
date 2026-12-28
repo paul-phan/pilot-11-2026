@@ -1,6 +1,9 @@
-import { createSchema, type HydrogenComponentProps } from "@weaverse/hydrogen";
+import {
+  createSchema,
+  type WeaverseComponentProps,
+} from "@weaverse/hydrogen/react-router";
 
-interface SpacerData extends HydrogenComponentProps {
+interface SpacerData extends WeaverseComponentProps {
   mobileHeight: number;
   desktopHeight: number;
   backgroundColor: string;
@@ -41,6 +44,8 @@ export default function Spacer(props: SpacerData) {
 export const schema = createSchema({
   type: "spacer",
   title: "Spacer",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/spacer.v2.webp?v=1797482863",
   enabledOn: {
     groups: ["body"],
   },

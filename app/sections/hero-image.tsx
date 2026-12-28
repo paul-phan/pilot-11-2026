@@ -2,7 +2,7 @@ import {
   createSchema,
   IMAGES_PLACEHOLDERS,
   useThemeSettings,
-} from "@weaverse/hydrogen";
+} from "@weaverse/hydrogen/react-router";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { backgroundInputs } from "~/components/background-image";
@@ -78,6 +78,8 @@ export default function HeroImage(props: HeroImageProps & SectionProps) {
 export const schema = createSchema({
   type: "hero-image",
   title: "Hero image",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/hero-image.v2.webp?v=1797482863",
   settings: [
     {
       group: "Layout",
@@ -106,12 +108,9 @@ export const schema = createSchema({
     },
     {
       group: "Background",
-      inputs: [
-        ...backgroundInputs.filter(
-          (inp) =>
-            inp.name !== "backgroundFor" && inp.name !== "backgroundColor",
-        ),
-      ],
+      inputs: backgroundInputs.filter(
+        (inp) => inp.name !== "backgroundFor" && inp.name !== "backgroundColor",
+      ),
     },
     { group: "Overlay", inputs: overlayInputs },
   ],

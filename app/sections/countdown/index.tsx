@@ -1,4 +1,7 @@
-import { createSchema, IMAGES_PLACEHOLDERS } from "@weaverse/hydrogen";
+import {
+  createSchema,
+  IMAGES_PLACEHOLDERS,
+} from "@weaverse/hydrogen/react-router";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { backgroundInputs } from "~/components/background-image";
@@ -32,6 +35,8 @@ export default Countdown;
 export const schema = createSchema({
   type: "countdown",
   title: "Countdown",
+  previewImage:
+    "https://cdn.shopify.com/s/files/1/0728/0410/6547/files/countdown.v2.webp?v=1797482863",
   settings: [
     {
       group: "Layout",

@@ -1,7 +1,7 @@
-import { CartForm } from "@shopify/hydrogen";
+import { buildProductSelectionSearchParams } from "@shopify/hydrogen";
 import { useLocation, useRouteLoaderData } from "react-router";
-import { usePrefixPathWithLocale } from "~/hooks/use-prefix-path-with-locale";
 import type { RootLoader } from "~/root";
+import type { loader as productLoader } from "~/routes/products/product";
 import {
   DEFAULT_LOCALE,
   delocalizePath,
@@ -45,27 +45,41 @@ const COUNTRY_GROUPS: CountryGroup[] = (() => {
 
 export function useCountrySelector() {
   const rootData = useRouteLoaderData<RootLoader>("root");
-  const { pathname, search } = useLocation();
-  const cartRoute = usePrefixPathWithLocale("/cart");
+  const productData = useRouteLoaderData<typeof productLoader>(
+    "routes/products/product",
+  );
+  const { pathname, search, state } = useLocation();
   const selectedLocale =
     rootData?.selectedLocale ?? resolveLocale(pathname) ?? DEFAULT_LOCALE;
 
+  // Option names and values are translated, so another language doesn't know
+  // the ones in the URL and would open the wrong variant. Hydrogen turns
+  // `?variant=<id>` into the new language's options. The product page keeps a
+  // variant selected without a loader run in the location state.
+  let query = search;
+  if (productData) {
+    const { product } = productData;
+    const variantId: string | undefined =
+      state?.variantId ?? product.selectedOrFirstAvailableVariant?.id;
+    const params = buildProductSelectionSearchParams({
+      style: "variant",
+      variant: variantId ? { id: variantId } : undefined,
+      selectedOptions: [],
+      optionNames: product.options.map((option) => option.name),
+      base: new URLSearchParams(search),
+    });
+    query = params.size ? `?${params}` : "";
+  }
+
   return {
     selectedLocale,
-    cartRoute,
     groupedCountries: COUNTRY_GROUPS,
     /**
      * The same page in another market. Query is preserved so an active filter
-     * or search survives the switch.
+     * or search survives the switch; a selected variant goes by ID.
      */
     getRedirectUrl(locale: Locale) {
-      return localizePath(delocalizePath(pathname) + search, locale);
-    },
-    buyerIdentityInput(locale: Locale) {
-      return JSON.stringify({
-        action: CartForm.ACTIONS.BuyerIdentityUpdate,
-        inputs: { buyerIdentity: { countryCode: locale.country } },
-      });
+      return localizePath(delocalizePath(pathname) + query, locale);
     },
   };
 }
